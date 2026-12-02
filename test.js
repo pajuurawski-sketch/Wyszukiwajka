@@ -3,16 +3,16 @@ const assert=require('assert');
 // tekst
 let it=C.textToItems("1. W-0001 wtrysk\n2. T-00315-01\n3. 6384828 left perforation\n\n- 12345-A  element montażowy\nwtrysk W-0009\nT-1;nazwa ze średnikiem");
 console.log(it);
-assert.deepStrictEqual(it[0],{code:'W-0001',name:'wtrysk'});
-assert.deepStrictEqual(it[1],{code:'T-00315-01',name:''});
-assert.deepStrictEqual(it[2],{code:'6384828',name:'left perforation'});
+assert.deepStrictEqual(it[0],{code:'W-0001',name:'wtrysk',no:'1'});
+assert.deepStrictEqual(it[1],{code:'T-00315-01',name:'',no:'2'});
+assert.deepStrictEqual(it[2],{code:'6384828',name:'left perforation',no:'3'});
 assert.strictEqual(it[3].code,'12345-A');
 assert.strictEqual(it[4].code,'W-0009');
 // wiersze Excela
 let r=C.rowsToItems([["Indeks","Nazwa"],[1,"W-0001","wtrysk"],["2","T-00315-01",""],["6384828","left perforation"],["315","bolt M8"],["","",""]]);
 console.log(r);
 assert.strictEqual(r.length,4); assert.strictEqual(r[3].code,'315');
-assert.deepStrictEqual(r[0],{code:'W-0001',name:'wtrysk'});
+assert.deepStrictEqual(r[0],{code:'W-0001',name:'wtrysk',no:'1'});
 // csv
 let csv=C.parseCSV('\uFEFFkod;nazwa\r\nW-0001;"wtrysk; duży"\r\n6384828;left perforation\r\n');
 console.log(csv); console.log(C.rowsToItems(csv));
@@ -31,4 +31,25 @@ assert.ok(m.find(x=>x.it.code==='W-0001'&&x.score>=85));
 m=C.ocrMatch(items,"T 00315 01");
 console.log(m.map(x=>[x.it.code,x.score]));
 assert.ok(m.find(x=>x.it.code==='T-00315-01'));
+// nagłówki kolumn: lp / indeks / nazwa / ilość
+let h=C.rowsToItems([["Lp.","Indeks","Nazwa","Ilość zamówiona","j.m."],["1","W-0001","wtrysk","10,5","szt"],["2","T-00315-01","","4","szt"],["3","","tylko nazwa","2","szt"]]);
+console.log(h);
+assert.deepStrictEqual(h[0],{code:'W-0001',name:'wtrysk',no:'1',qtyOrd:10.5});
+assert.strictEqual(h[1].qtyOrd,4); assert.strictEqual(h[2].name,'tylko nazwa');
+// ten sam indeks w dwóch pozycjach zamówienia zostaje (różne lp)
+assert.strictEqual(C.textToItems("1. W-0001 wtrysk\n2. W-0001 wtrysk").length,2);
+// szukanie po numerze pozycji
+const li=C.textToItems("1. W-0001 wtrysk\n12. T-00315-01\n3. 6384828 left perforation").map(C.prepareItem);
+assert.strictEqual(C.search(li,'#12')[0].it.code,'T-00315-01');
+assert.strictEqual(C.search(li,'#12').length,1);
+assert.strictEqual(C.search(li,'lp 3')[0].it.code,'6384828');
+assert.strictEqual(C.search(li,'12')[0].it.code,'T-00315-01');
+// ilość z WZ w tekście OCR
+assert.strictEqual(C.guessQty("W-0001 wtrysk 24 szt\nT-00315-01 5 kpl", li[0]),24);
+assert.strictEqual(C.guessQty("W-0001 wtrysk", li[0]),null);
+// raport
+li[0].done=true; li[0].qtyOrd=10; li[0].qty=6; li[1].done=true; li[1].qtyOrd=2; li[1].qty=2;
+const rep=C.buildReport(li);
+assert.strictEqual(rep.partial.length,1); assert.strictEqual(rep.ok.length,1); assert.strictEqual(rep.missing.length,1); assert.strictEqual(rep.checked,2);
+assert.strictEqual(C.fmtQty(10.5),'10,5');
 console.log('OK');

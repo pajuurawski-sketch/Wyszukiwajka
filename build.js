@@ -33,6 +33,7 @@ mkdir(www);
 copy(path.join(root, 'index.html'), path.join(www, 'index.html'));
 copy(path.join(root, 'style.css'), path.join(www, 'style.css'));
 copy(path.join(root, 'core.js'), path.join(www, 'core.js'));
+copy(path.join(root, 'report.js'), path.join(www, 'report.js'));
 copy(path.join(root, 'app.js'), path.join(www, 'app.js'));
 
 if (skipVendor) { console.log('Zbudowano bez bibliotek (--skip-vendor).'); process.exit(0); }

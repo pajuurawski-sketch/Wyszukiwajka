@@ -9,6 +9,13 @@ Aplikacja na Androida do szybkiego wyszukiwania numerów i nazw z własnej listy
 - **Skanowanie zdjęciem**: robisz zdjęcie kartki, aplikacja rozpoznaje tekst (OCR, offline) i pokazuje pasujące pozycje z listy (toleruje pomyłki typu `O`/`0`, `I`/`1`)
 - Wiele list, historia, ustawienia, kopiowanie listy ze statusami do schowka
 
+## Kontrola dostawy z magazynu (2.1)
+1. Importujesz listę zamówioną na zlecenie (numery pozycji **lp** zostają i działa wyszukiwanie `#12`).
+2. Przy palecie porównujesz z WZ: zaznaczasz pozycję (lub wpisujesz **ilość z WZ** – to też zaznacza). Skan zdjęcia WZ podpowiada ilość, gdy stoi przy „szt/kpl/…”.
+3. Filtry **Do zrobienia** (nie dojechało) i **Zaznaczone** mają liczniki.
+4. **Zakończ i zrób raport PDF**: braki → niepełne ilości → zaznaczone, z numerem zlecenia, WZ, kto sprawdził i datą. PDF wysyłasz/zapisujesz z okna udostępniania Androida.
+5. Excel/CSV/Word z nagłówkami (Lp, Indeks, Nazwa, Ilość) – kolumny są rozpoznawane automatycznie.
+
 ## Jak zapisać listę, żeby import działał najlepiej
 Jedna pozycja w wierszu. Kod może stać na początku lub w osobnej kolumnie, numeracja „1.” jest pomijana:
 ```

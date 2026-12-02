@@ -41,6 +41,7 @@
       <pre>1. W-0001 wtrysk
 2. T-00315-01
 3. 6384828 left perforation</pre>
+      <p>Numer pozycji (lp) zostaje na liście i można go wyszukać wpisując np. <b>#12</b>. W Excelu kolumny rozpoznawane są po nagłówkach: <i>Lp, Indeks, Nazwa, Ilość</i>.</p>
       <button class="primary" id="btnSample">Wczytaj przykładową listę</button>
     </div>
 
@@ -62,6 +63,7 @@
         <div class="bar"><div class="bar-fill" id="barFill"></div></div>
         <p id="percent">0%</p>
       </div>
+      <button class="primary report" id="btnReport">📄 ZAKOŃCZ I ZRÓB RAPORT PDF<small>zaznaczone / do zrobienia (czego brakuje)</small></button>
     </div>
   </section>
 
@@ -105,7 +107,7 @@
       <button class="secondary" id="btnClearHist">Usuń historię</button>
       <button class="danger" id="btnWipe">Usuń wszystkie dane aplikacji</button>
     </div>
-    <p class="muted center">WYSZUKIWAJKA 2.0 · dane są zapisywane tylko na tym telefonie</p>
+    <p class="muted center">WYSZUKIWAJKA 2.1 · dane są zapisywane tylko na tym telefonie</p>
   </section>
 
 </main>
@@ -143,6 +145,20 @@
   </div>
 </div>
 
+<!-- raport PDF -->
+<div id="rsheet" class="sheet hidden">
+  <div class="sheet-body">
+    <div class="sheet-head"><b>Raport PDF</b></div>
+    <div id="repSummary" class="sums"></div>
+    <p id="repNote" class="muted"></p>
+    <label class="field">Zlecenie<input id="repOrder" type="text" autocomplete="off"></label>
+    <label class="field">Nr WZ (opcjonalnie)<input id="repWz" type="text" autocomplete="off"></label>
+    <label class="field">Sprawdził (opcjonalnie)<input id="repBy" type="text" autocomplete="off"></label>
+    <button class="primary" id="repMake">Utwórz PDF i udostępnij</button>
+    <button class="secondary" id="repCancel">Anuluj</button>
+  </div>
+</div>
+
 <div id="busy" class="busy hidden"><div class="busy-box"><div class="spinner"></div><div id="busyText"></div></div></div>
 <div id="toast" class="toast hidden"></div>
 
@@ -151,6 +167,7 @@
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/tesseract.min.js"></script>
 <script src="core.js"></script>
+<script src="report.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

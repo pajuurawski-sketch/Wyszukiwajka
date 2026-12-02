@@ -25,7 +25,7 @@
 
   /* ================= DANE ================= */
   var KEY = 'wyszukiwajka_v2';
-  var DEFAULTS = { ocr: 'eng', scopeAll: false, sortDone: false };
+  var DEFAULTS = { ocr: 'eng', scopeAll: false, sortDone: false, by: '' };
   var S = load();
 
   function load() {
@@ -127,17 +127,45 @@
     renderAll();
   }
 
+  function parseNum(v) {
+    var n = Core.parseQty(v);
+    return n == null || !isFinite(n) ? null : n;
+  }
+
   function rowEl(it, list, showList) {
-    var row = el('label', { class: 'result' + (it.done ? ' done' : '') });
-    var cb = el('input', { type: 'checkbox' });
+    var st = Core.itemState(it);
+    var row = el('div', { class: 'result' + (it.done ? ' done' : '') + (st === 'partial' ? ' partial' : '') });
+    var cb = el('input', { type: 'checkbox', 'aria-label': 'Zaznacz' });
     cb.checked = !!it.done;
     cb.addEventListener('change', function () { toggle(it, list, cb.checked); });
     var d = el('div', { class: 'details' });
-    if (it.code) d.append(el('div', { class: 'code', text: it.code }));
+    var head = el('div', { class: 'code' });
+    if (it.no) head.append(el('span', { class: 'lp', text: it.no }));
+    head.append(document.createTextNode(it.code || ''));
+    if (it.code || it.no) d.append(head);
     if (it.name) d.append(el('div', { class: 'description' + (it.code ? '' : ' solo'), text: it.name }));
     if (showList) d.append(el('div', { class: 'tag', text: list.name }));
-    if (it.done) d.append(el('div', { class: 'status', text: '✓ ZAZNACZONO' }));
-    row.append(cb, d);
+    if (it.qtyOrd != null) d.append(el('div', { class: 'ord', text: 'zamówiono: ' + Core.fmtQty(it.qtyOrd) }));
+    if (st === 'partial') d.append(el('div', { class: 'status warn', text: '⚠ NIEPEŁNA ILOŚĆ (' + Core.fmtQty(it.qty) + ' z ' + Core.fmtQty(it.qtyOrd) + ')' }));
+    else if (it.done) d.append(el('div', { class: 'status', text: '✓ ZAZNACZONO' }));
+
+    var q = el('div', { class: 'qtybox' }, el('small', { text: 'ilość WZ' }));
+    var qi = el('input', { class: 'qty', type: 'text', inputmode: 'decimal', placeholder: '—', 'aria-label': 'Ilość z WZ' });
+    qi.value = it.qty != null ? Core.fmtQty(it.qty) : '';
+    qi.addEventListener('change', function () {
+      var n = parseNum(qi.value);
+      it.qty = n;
+      if (n != null && n > 0 && !it.done) { toggle(it, list, true); return; } // wpisanie ilości = towar jest
+      save(); renderAll();
+    });
+    q.append(qi);
+
+    row.addEventListener('click', function (e) {
+      if (e.target === cb || e.target.closest('.qtybox')) return;
+      cb.checked = !cb.checked;
+      toggle(it, list, cb.checked);
+    });
+    row.append(cb, d, q);
     return row;
   }
 
@@ -171,6 +199,10 @@
 
     var total = list ? list.items.length : 0;
     var done = list ? list.items.filter(function (i) { return i.done; }).length : 0;
+    var fb = $$('#filters button');
+    fb[0].textContent = 'Wszystkie (' + total + ')';
+    fb[1].textContent = 'Do zrobienia (' + (total - done) + ')';
+    fb[2].textContent = 'Zaznaczone (' + done + ')';
     var pct = total ? Math.round(done / total * 100) : 0;
     $('#progressText').textContent = done + ' / ' + total + ' zaznaczone';
     $('#barFill').style.width = pct + '%';
@@ -198,6 +230,7 @@
             var n = prompt('Nowa nazwa listy:', l.name);
             if (n && n.trim()) { l.name = n.trim(); save(); renderAll(); }
           } }),
+          el('button', { class: 'blue', text: '📄 Raport PDF', onclick: function () { openReport(l); } }),
           el('button', { text: 'Kopiuj', onclick: function () { copyList(l); } }),
           el('button', { class: 'red', text: 'Usuń', onclick: function () {
             if (!confirm('Usunąć listę „' + l.name + '”?')) return;
@@ -210,8 +243,9 @@
 
   function copyList(l) {
     var q = function (s) { return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-    var text = 'kod;nazwa;status\n' + l.items.map(function (i) {
-      return [q(i.code), q(i.name), i.done ? 'ZAZNACZONE' : ''].join(';');
+    var text = 'lp;kod;nazwa;zamowiono;ilosc_wz;status\n' + l.items.map(function (i) {
+      return [q(i.no || ''), q(i.code), q(i.name), Core.fmtQty(i.qtyOrd), Core.fmtQty(i.qty),
+        i.done ? 'ZAZNACZONE' : 'DO ZROBIENIA'].join(';');
     }).join('\n');
     var ok = function () { toast('Skopiowano listę do schowka (wklej np. do Excela lub notatek)'); };
     var fallback = function () {
@@ -224,7 +258,7 @@
   }
 
   /* ================= HISTORIA ================= */
-  var ICONS = { search: '⌕', scan: '📷', mark: '✓', import: '📄' };
+  var ICONS = { search: '⌕', scan: '📷', mark: '✓', import: '📄', report: '📑' };
   function renderHistory() {
     $('#histCount').textContent = S.history.length ? String(S.history.length) : '';
     var box = $('#histBox');
@@ -398,25 +432,54 @@
       'initializing tesseract': 'uruchamiam OCR',
       'initialized tesseract': 'uruchamiam OCR',
       'loading language traineddata': 'ładuję język',
-      'loaded language traineddata': 'ładuję język',
+      'loaded language traineddata': 'język gotowy',
       'initializing api': 'przygotowuję',
       'initialized api': 'przygotowuję',
       'recognizing text': 'rozpoznaję tekst'
     })[s] || s;
   }
+  function withTimeout(p, ms, msg) {
+    var t;
+    return Promise.race([p, new Promise(function (_, rej) { t = setTimeout(function () { rej(new Error(msg)); }, ms); })])
+      .then(function (v) { clearTimeout(t); return v; }, function (e) { clearTimeout(t); throw e; });
+  }
+
+  // sprawdza, czy pliki języka są w aplikacji (zamiast wisieć bez końca)
+  async function preflightLang(lang) {
+    var langs = lang.split('+');
+    for (var i = 0; i < langs.length; i++) {
+      var url = abs('vendor/tesseract/lang/' + langs[i] + '.traineddata.gz');
+      var ctrl = new AbortController(), timer = setTimeout(function () { ctrl.abort(); }, 15000), r;
+      try { r = await fetch(url, { signal: ctrl.signal }); }
+      catch (e) { throw new Error('Nie można odczytać danych języka „' + langs[i] + '” z aplikacji (' + (e && e.message || e) + ').'); }
+      finally { clearTimeout(timer); }
+      if (!r.ok) throw new Error('Brak danych języka „' + langs[i] + '” w aplikacji (HTTP ' + r.status + '). Zbuduj APK od nowa.');
+      try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) { }
+    }
+  }
+
+  async function killWorker() {
+    var w = worker; worker = null; workerLang = null;
+    if (w) { try { await w.terminate(); } catch (e) { } }
+  }
+
   async function getWorker(lang, cb) {
     needLib('Tesseract', window.Tesseract);
     progressCb = cb;
     if (worker && workerLang === lang) return worker;
-    if (worker) { try { await worker.terminate(); } catch (e) { } worker = null; }
-    worker = await Tesseract.createWorker(lang, 1, {
+    await killWorker();
+    await preflightLang(lang);
+    if (cb) cb({ status: 'initializing tesseract', progress: 0.03 });
+    // UWAGA: langPath i corePath bez ukośnika na końcu – inaczej powstaje „//” w adresie pliku języka
+    // i w aplikacji na Androidzie ładowanie języka potrafi zawisnąć.
+    var w = await withTimeout(Tesseract.createWorker(lang, 1, {
       workerPath: abs('vendor/tesseract/worker.min.js'),
-      corePath: abs('vendor/tesseract/core/'),
-      langPath: abs('vendor/tesseract/lang/'),
+      corePath: abs('vendor/tesseract/core'),
+      langPath: abs('vendor/tesseract/lang'),
       cacheMethod: 'none',
       logger: function (m) { if (progressCb) progressCb(m); }
-    });
-    workerLang = lang;
+    }), 90000, 'Silnik OCR nie uruchomił się w 90 s. Zamknij aplikację całkiem, otwórz ją ponownie i spróbuj jeszcze raz.');
+    worker = w; workerLang = lang;
     return worker;
   }
 
@@ -462,8 +525,10 @@
     $('#ocrBar').style.width = Math.round((p || 0) * 100) + '%';
   }
 
+  var ocrRun = 0;
   async function scanImage(file) {
     if (!activeList()) { toast('Najpierw zaimportuj listę.'); return; }
+    var run = ++ocrRun;
     lastOcrText = null;
     $('#sheet').classList.remove('hidden');
     $('#ocrResult').classList.add('hidden');
@@ -471,9 +536,13 @@
     try {
       var canvas = await prepImage(file);
       var wk = await getWorker(S.settings.ocr, function (m) {
+        if (run !== ocrRun) return;
         if (m.status) setOcrProgress('OCR: ' + statusPl(m.status) + (m.progress ? ' ' + Math.round(m.progress * 100) + '%' : ''), m.progress || 0.05);
       });
-      var r = await wk.recognize(canvas);
+      if (run !== ocrRun) return;
+      setOcrProgress('OCR: rozpoznaję tekst…', 0.1);
+      var r = await withTimeout(wk.recognize(canvas), 120000, 'Rozpoznawanie trwa zbyt długo. Zrób ostrzejsze zdjęcie z bliska.');
+      if (run !== ocrRun) return;
       lastOcrText = r.data.text || '';
       $('#ocrText').value = lastOcrText;
       setOcrProgress('Gotowe', 1);
@@ -481,8 +550,15 @@
       renderOcrMatches(true);
     } catch (e) {
       console.error(e);
-      $('#sheet').classList.add('hidden');
-      alert('Nie udało się rozpoznać tekstu:\n' + (e && e.message ? e.message : e));
+      if (run !== ocrRun) return;
+      await killWorker(); // następna próba startuje od czystego silnika
+      setOcrProgress('❌ ' + (e && e.message ? e.message : e), 0);
+      lastOcrText = '';
+      $('#ocrText').value = '';
+      $('#ocrResult').classList.remove('hidden');
+      $('#ocrMatches').textContent = '';
+      $('#ocrChips').textContent = '';
+      $('#ocrMatchLabel').textContent = 'Skanowanie się nie udało – możesz wpisać numer w polu wyszukiwania albo spróbować ponownie.';
     }
   }
 
@@ -504,7 +580,13 @@
     var box = $('#ocrMatches');
     box.textContent = '';
     if (!shown.length) box.append(el('div', { class: 'empty', text: 'Spróbuj poprawić tekst poniżej albo zrobić ostrzejsze zdjęcie z bliska.' }));
-    shown.forEach(function (r) { box.append(rowEl(r.it, r.list, S.settings.scopeAll && S.lists.length > 1)); });
+    shown.forEach(function (r) {
+      box.append(rowEl(r.it, r.list, S.settings.scopeAll && S.lists.length > 1));
+      var g = r.score >= 70 && !r.it.done ? Core.guessQty(text, r.it) : null;
+      if (g != null) box.append(el('button', { class: 'guess', text: 'Na WZ: ' + Core.fmtQty(g) + ' → wpisz i zaznacz', onclick: function () {
+        r.it.qty = g; toggle(r.it, r.list, true);
+      } }));
+    });
 
     var chips = $('#ocrChips');
     chips.textContent = '';
@@ -522,7 +604,89 @@
     }
   }
 
+  /* ================= RAPORT PDF ================= */
+  var repList = null;
+
+  function openReport(l) {
+    if (!l) { toast('Brak aktywnej listy.'); return; }
+    repList = l;
+    l.meta = l.meta || {};
+    $('#repOrder').value = l.meta.order || l.name;
+    $('#repWz').value = l.meta.wz || '';
+    $('#repBy').value = l.meta.by || S.settings.by || '';
+    var r = Core.buildReport(l.items);
+    $('#repSummary').textContent = '';
+    $('#repSummary').append(
+      el('div', { class: 'sum ok' }, el('b', { text: String(r.checked) }), 'zaznaczone'),
+      el('div', { class: 'sum bad' }, el('b', { text: String(r.missing.length) }), 'do zrobienia'),
+      el('div', { class: 'sum warn' }, el('b', { text: String(r.partial.length) }), 'niepełne ilości'));
+    $('#repNote').textContent = r.missing.length
+      ? 'Pozycje niezaznaczone trafią do raportu jako „DO ZROBIENIA – NIE DOJECHAŁO”.'
+      : 'Wszystko zaznaczone – raport pokaże komplet.';
+    $('#rsheet').classList.remove('hidden');
+  }
+
+  function bytesToB64(bytes) {
+    var s = '';
+    for (var i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    return btoa(s);
+  }
+
+  function nativePlugin(name) {
+    var C = window.Capacitor;
+    if (!C || !C.isNativePlatform || !C.isNativePlatform()) return null;
+    try { return (C.Plugins && C.Plugins[name]) || (C.registerPlugin ? C.registerPlugin(name) : null); } catch (e) { return null; }
+  }
+
+  async function deliverPdf(bytes, filename) {
+    var FS = nativePlugin('Filesystem'), SH = nativePlugin('Share');
+    if (FS && SH) {
+      var w = await FS.writeFile({ path: filename, data: bytesToB64(bytes), directory: 'CACHE' });
+      await SH.share({ title: filename, text: 'Raport odbioru z magazynu', url: w.uri, dialogTitle: 'Zapisz lub wyślij raport' });
+      return;
+    }
+    var blob = new Blob([bytes], { type: 'application/pdf' });
+    var file;
+    try { file = new File([blob], filename, { type: 'application/pdf' }); } catch (e) { }
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: filename }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    var a = el('a', { href: URL.createObjectURL(blob), download: filename });
+    document.body.append(a); a.click();
+    setTimeout(function () { a.remove(); }, 1500);
+  }
+
+  async function makeReport() {
+    var l = repList; if (!l) return;
+    l.meta = { order: $('#repOrder').value.trim(), wz: $('#repWz').value.trim(), by: $('#repBy').value.trim() };
+    S.settings.by = l.meta.by;
+    save(true);
+    $('#rsheet').classList.add('hidden');
+    busy('Tworzę raport PDF…');
+    try {
+      await new Promise(function (r) { setTimeout(r, 30); }); // pozwól narysować okno „pracuję”
+      var now = new Date();
+      var out = Report.render({ order: l.meta.order, wz: l.meta.wz, by: l.meta.by, list: l.name, date: now, items: l.items, Core: Core });
+      var bytes = Report.toPdf(out.pages);
+      var p = function (n) { return (n < 10 ? '0' : '') + n; };
+      var base = (l.meta.order || l.name).replace(/[^A-Za-z0-9ĄąĆćĘęŁłŃńÓóŚśŹźŻż_-]+/g, '_').slice(0, 40) || 'lista';
+      var fname = 'Raport_' + base + '_' + now.getFullYear() + p(now.getMonth() + 1) + p(now.getDate()) + '_' + p(now.getHours()) + p(now.getMinutes()) + '.pdf';
+      addHistory('report', fname);
+      save();
+      busyOff();
+      await deliverPdf(bytes, fname);
+      toast('Raport gotowy: ' + out.summary.missing.length + ' do zrobienia, ' + out.summary.checked + ' zaznaczone');
+    } catch (e) {
+      busyOff();
+      console.error(e);
+      alert('Nie udało się utworzyć raportu:\n' + (e && e.message ? e.message : e));
+    }
+  }
+
   /* ================= ZDARZENIA ================= */
+  $('#btnReport').addEventListener('click', function () { openReport(activeList()); });
+  $('#repCancel').addEventListener('click', function () { $('#rsheet').classList.add('hidden'); });
+  $('#repMake').addEventListener('click', makeReport);
   function setFilterUI() { $$('#filters button').forEach(function (b) { b.classList.toggle('on', b.dataset.f === filter); }); }
 
   $('#search').addEventListener('input', function () {
@@ -554,7 +718,12 @@
   ['#photoCam', '#photoGal'].forEach(function (id) {
     $(id).addEventListener('change', function (e) { var f = e.target.files[0]; if (f) scanImage(f); });
   });
-  $('#sheetClose').addEventListener('click', function () { $('#sheet').classList.add('hidden'); renderAll(); });
+  $('#sheetClose').addEventListener('click', function () {
+    var running = $('#ocrResult').classList.contains('hidden');
+    ocrRun++; // unieważnia trwające skanowanie
+    if (running) killWorker();
+    $('#sheet').classList.add('hidden'); renderAll();
+  });
   $('#ocrRerun').addEventListener('click', function () { renderOcrMatches(true); });
 
   $('#btnSample').addEventListener('click', function () {
@@ -572,8 +741,8 @@
   $('#setSort').addEventListener('change', function () { S.settings.sortDone = this.checked; save(); });
   $('#btnResetMarks').addEventListener('click', function () {
     var l = activeList(); if (!l) return toast('Brak aktywnej listy.');
-    if (!confirm('Wyczyścić wszystkie zaznaczenia w liście „' + l.name + '”?')) return;
-    l.items.forEach(function (i) { i.done = false; i.doneAt = null; });
+    if (!confirm('Wyczyścić zaznaczenia i wpisane ilości w liście „' + l.name + '”?')) return;
+    l.items.forEach(function (i) { i.done = false; i.doneAt = null; i.qty = null; });
     save(); toast('Zaznaczenia wyczyszczone.');
   });
   $('#btnClearHist').addEventListener('click', function () {

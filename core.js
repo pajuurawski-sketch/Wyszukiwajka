@@ -15,6 +15,9 @@
   function prepareItem(it) {
     it.code = String(it.code || '').trim();
     it.name = String(it.name || '').trim();
+    it.no = it.no == null ? '' : String(it.no).trim();
+    it.qtyOrd = (typeof it.qtyOrd === 'number' && isFinite(it.qtyOrd)) ? it.qtyOrd : null; // ilość zamówiona (z listy)
+    it.qty = (typeof it.qty === 'number' && isFinite(it.qty)) ? it.qty : null;             // ilość z WZ
     it._h = norm(it.code + ' ' + it.name);
     it._c = compact(it.code);
     it._n = norm(it.name);
@@ -41,57 +44,125 @@
     var first = rest[0];
     var numbering = /^\d{1,4}[.)]$/.test(first) ||
       (/^\d{1,3}$/.test(first) && rest.slice(1).some(hasStrongCodeToken));
+    var no = '';
     if (numbering) {
+      no = first.replace(/[.)]+$/, '');
       rest = rest.slice(1);
-      if (rest.length === 1) return parseLine(rest[0], true);
+      if (rest.length === 1) { var one = parseLine(rest[0], true); if (one && no) one.no = no; return one; }
     }
     var idx = rest.findIndex(looksLikeCode);
     if (idx < 0) idx = 0;
-    return { code: rest[idx], name: rest.filter(function (_, i) { return i !== idx; }).join(' ') };
+    var res = { code: rest[idx], name: rest.filter(function (_, i) { return i !== idx; }).join(' ') };
+    if (no) res.no = no;
+    return res;
   }
 
   function parseLine(line, noSplit) {
     var t = String(line == null ? '' : line).replace(/\u00a0/g, ' ').trim();
     if (!t) return null;
-    t = t.replace(/^[-•*▪●·]\s+/, '').replace(/^\d{1,4}\s*[.)]\s+/, '');
+    t = t.replace(/^[-•*▪●·]\s+/, '');
+    var no = '';
+    var nm = /^(\d{1,4})\s*[.)]\s+/.exec(t);
+    if (nm) { no = nm[1]; t = t.slice(nm[0].length); }
     if (!t) return null;
+    var res;
     if (!noSplit && /\t|;|\||\s{2,}/.test(t)) {
       var parts = t.split(/\t|;|\||\s{2,}/);
-      if (parts.filter(function (p) { return p.trim(); }).length > 1) return cellsToItem(parts);
+      if (parts.filter(function (p) { return p.trim(); }).length > 1) res = cellsToItem(parts);
     }
-    var tokens = t.split(/\s+/);
-    var idx = tokens.findIndex(function (tok) { return looksLikeCode(tok.replace(/[,:;]+$/, '')); });
-    if (idx < 0) return { code: '', name: t };
-    var code = tokens[idx].replace(/[,:;]+$/, '');
-    var name = tokens.filter(function (_, i) { return i !== idx; }).join(' ').replace(/^[-–—:,]\s*/, '').trim();
-    return { code: code, name: name };
+    if (!res) {
+      var tokens = t.split(/\s+/);
+      var idx = tokens.findIndex(function (tok) { return looksLikeCode(tok.replace(/[,:;]+$/, '')); });
+      if (idx < 0) res = { code: '', name: t };
+      else {
+        var code = tokens[idx].replace(/[,:;]+$/, '');
+        var name = tokens.filter(function (_, i) { return i !== idx; }).join(' ').replace(/^[-–—:,]\s*/, '').trim();
+        res = { code: code, name: name };
+      }
+    }
+    if (res && no && !res.no) res.no = no;
+    return res;
   }
 
-  var HEADER_RE = /(indeks|index|numer|\bnr\b|kod|code|nazwa|name|opis|\blp\b|artyku|towar|symbol|part)/i;
+  /* ---------- NAGŁÓWKI KOLUMN ---------- */
+  var HEADER_RE = /(indeks|index|numer|\bnr\b|kod|code|nazwa|name|opis|\blp\b|artyku|towar|symbol|part|ilosc|qty|quantity|szt|zamow|\bpoz|\bjm\b|jednostka|unit|uwagi|material)/;
+
+  function headerNorm(c) { return norm(c).replace(/[.:]/g, ''); }
+  function isHeaderCell(c) { return HEADER_RE.test(headerNorm(c)); }
+  function roleOf(c) {
+    var n = headerNorm(c);
+    if (/^(lp|poz|pozycja|nr|no|l p)$/.test(n)) return 'lp';
+    if (/ilosc|qty|quantity|szt|zamow/.test(n)) return 'qty';
+    if (/^(jm|jednostka|unit|uwagi)$/.test(n)) return 'skip';
+    if (/indeks|index|kod|code|symbol|artyku|towar|numer|part|material/.test(n)) return 'code';
+    if (/nazwa|name|opis/.test(n)) return 'name';
+    return 'skip';
+  }
+
+  function parseQty(s) {
+    var m = /^\s*(\d+(?:[.,]\d+)?)/.exec(String(s == null ? '' : s));
+    return m ? parseFloat(m[1].replace(',', '.')) : null;
+  }
+
+  function detectHeader(raw) {
+    var ne = raw.filter(Boolean);
+    if (ne.length < 2) return null;
+    if (ne.some(function (c) { return /\d/.test(c); })) return null;
+    if (!ne.every(isHeaderCell)) return null;
+    var roles = raw.map(function (c) { return c ? roleOf(c) : 'skip'; });
+    return { roles: roles, len: raw.length, hasCode: roles.indexOf('code') >= 0, hasName: roles.indexOf('name') >= 0 };
+  }
+
+  function rowWithMap(raw, map) {
+    var no = '', code = '', names = [], qty = null;
+    raw.forEach(function (c, i) {
+      if (!c) return;
+      var role = map.roles[i];
+      if (role === 'lp') { if (/^\d{1,5}[.)]?$/.test(c)) no = c.replace(/[.)]+$/, ''); }
+      else if (role === 'qty') { if (qty == null) qty = parseQty(c); }
+      else if (role === 'code') { if (!code) code = c; else names.push(c); }
+      else if (role === 'name') names.push(c);
+    });
+    if (!code && names.length) {
+      var p = parseLine(names.join(' '), true);
+      if (p) { code = p.code; names = p.name ? [p.name] : []; }
+    }
+    if (!code && !names.length) return null;
+    var res = { code: code, name: names.join(' ') };
+    if (no) res.no = no;
+    if (qty != null) res.qtyOrd = qty;
+    return res;
+  }
 
   function dedupe(list) {
     var seen = new Set(), out = [];
     list.forEach(function (it) {
       if (!it || (!it.code && !it.name)) return;
-      var k = (it.code + '|' + it.name).toLowerCase();
+      var k = (it.code + '|' + it.name + '|' + (it.no || '')).toLowerCase();
       if (seen.has(k)) return;
       seen.add(k);
-      out.push({ code: it.code, name: it.name });
+      var o = { code: it.code, name: it.name };
+      if (it.no) o.no = it.no;
+      if (it.qtyOrd != null) o.qtyOrd = it.qtyOrd;
+      out.push(o);
     });
     return out;
   }
 
   function rowsToItems(rows) {
-    var out = [], first = true;
+    var out = [], first = true, map = null;
     rows.forEach(function (r) {
-      var cells = r.map(cleanCell).filter(Boolean);
+      var raw = r.map(cleanCell);
+      var cells = raw.filter(Boolean);
       if (!cells.length) return;
       if (first) {
         first = false;
-        if (cells.length >= 2 && !cells.some(function (c) { return /\d/.test(c); }) &&
-            cells.every(function (c) { return HEADER_RE.test(c); })) return; // nagłówek
+        var h = detectHeader(raw);
+        if (h) { if (h.hasCode || h.hasName) map = h; return; } // nagłówek
       }
-      out.push(cellsToItem(cells));
+      // mapowanie po nagłówku tylko gdy wiersz nie jest szerszy niż nagłówek
+      if (map && raw.length <= map.len) out.push(rowWithMap(raw, map));
+      else out.push(cellsToItem(cells));
     });
     return dedupe(out);
   }
@@ -131,12 +202,20 @@
     var qc = compact(query);
     var words = q.split(' ');
     var out = [];
+    // "#12", "lp 12", "poz 12", "nr 12" – szukaj tylko po numerze pozycji
+    var lpOnly = /^(?:#|lp\.?|poz\.?|nr\.?)\s*(\d{1,5})$/.exec(q);
+    var lpQ = lpOnly ? lpOnly[1] : (/^\d{1,5}$/.test(q) ? q : null);
+    if (lpOnly) {
+      items.forEach(function (it, i) { if (it.no && +it.no === +lpQ) out.push({ it: it, score: 1000, i: i }); });
+      return out;
+    }
     items.forEach(function (it, i) {
       var score = 0;
+      if (lpQ && it.no && +it.no === +lpQ) score = 900;
       if (qc) {
         if (it._c === qc) score = 1000;
-        else if (it._c.startsWith(qc)) score = 800;
-        else if (it._c.includes(qc)) score = 600;
+        else if (!score && it._c.startsWith(qc)) score = 800;
+        else if (!score && it._c.includes(qc)) score = 600;
       }
       if (!score && words.every(function (w) { return it._h.includes(w); })) {
         score = 300 + (it._n.startsWith(q) ? 50 : 0);
@@ -215,7 +294,36 @@
     return res;
   }
 
+  // zgadnięcie ilości z linii WZ: tylko gdy liczba stoi przy jednostce (np. "10 szt")
+  function guessQty(text, it) {
+    var ik = it._o;
+    if (!ik || ik.length < 5) return null;
+    var lines = String(text || '').split(/\r?\n/);
+    for (var i = 0; i < lines.length; i++) {
+      if (ocrKey(lines[i]).indexOf(ik) < 0) continue;
+      var m = /(\d+(?:[.,]\d+)?)\s*(szt|pcs|kpl|ks|op|opak|mb|kg|m)\b\.?/i.exec(lines[i]);
+      if (m) return parseFloat(m[1].replace(',', '.'));
+    }
+    return null;
+  }
+
+  /* ---------- RAPORT ---------- */
+  // ok = dojechało, partial = zaznaczone ale mniej niż zamówiono, missing = nie zaznaczone (brakuje)
+  function itemState(it) {
+    if (!it.done) return 'missing';
+    if (it.qtyOrd != null && it.qty != null && it.qty < it.qtyOrd) return 'partial';
+    return 'ok';
+  }
+  function buildReport(items) {
+    var r = { total: items.length, ok: [], partial: [], missing: [] };
+    items.forEach(function (it) { r[itemState(it)].push(it); });
+    r.checked = r.ok.length + r.partial.length;
+    return r;
+  }
+  function fmtQty(n) { return n == null ? '' : String(Math.round(n * 1000) / 1000).replace('.', ','); }
+
   var api = {
+    parseQty: parseQty, guessQty: guessQty, itemState: itemState, buildReport: buildReport, fmtQty: fmtQty,
     norm: norm, compact: compact, ocrKey: ocrKey, prepareItem: prepareItem,
     parseLine: parseLine, cellsToItem: cellsToItem, rowsToItems: rowsToItems,
     textToItems: textToItems, parseCSV: parseCSV, dedupe: dedupe,
