@@ -1,1 +1,425 @@
 
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#061e3d">
+<title>WYSZUKIWAJKA</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #f3f6ff;
+  color: #101010;
+}
+
+header {
+  background: linear-gradient(120deg,#061a35,#092d53);
+  color: white;
+  padding: 28px 18px 18px;
+  border-bottom: 5px solid #65ff00;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.logo {
+  color: #65ff00;
+  font-size: 55px;
+  font-weight: bold;
+}
+
+.brand-name {
+  font-size: clamp(29px,8vw,48px);
+  font-weight: 900;
+  letter-spacing: 1px;
+}
+
+.brand-name span { color: #65ff00; }
+
+.subtitle {
+  font-size: 14px;
+  letter-spacing: 2px;
+  margin-top: 3px;
+}
+
+main {
+  padding: 20px 15px 110px;
+  max-width: 650px;
+  margin: auto;
+}
+
+.search {
+  display: flex;
+  background: white;
+  border: 2px solid #d2dbee;
+  border-radius: 22px;
+  overflow: hidden;
+  box-shadow: 0 3px 10px #ccd4e5;
+  margin-bottom: 18px;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  padding: 19px 13px;
+  font-size: 17px;
+  outline: none;
+}
+
+.search button {
+  background: #09294b;
+  color: white;
+  border: none;
+  padding: 0 20px;
+  font-size: 25px;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 25px;
+}
+
+.action {
+  border: none;
+  border-radius: 19px;
+  padding: 18px 8px;
+  color: white;
+  font-size: 16px;
+  font-weight: bold;
+  min-height: 100px;
+}
+
+.scan { background: linear-gradient(135deg,#078bff,#0060d8); }
+.import { background: linear-gradient(135deg,#20df00,#009447); }
+
+.action small {
+  display: block;
+  font-size: 11px;
+  margin-top: 8px;
+  font-weight: normal;
+}
+
+.section {
+  background: linear-gradient(110deg,#102f52,#061c38);
+  color: white;
+  border-radius: 18px;
+  padding: 17px;
+  font-size: 17px;
+  font-weight: bold;
+  margin-bottom: 17px;
+  display: flex;
+  justify-content: space-between;
+}
+
+.result {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  background: white;
+  border: 2px solid #d1d9ed;
+  border-radius: 22px;
+  padding: 17px 13px;
+  margin-bottom: 13px;
+  cursor: pointer;
+}
+
+.result.done {
+  background: #dcffda;
+  border-color: #9ee99c;
+}
+
+.result input {
+  width: 30px;
+  height: 30px;
+  accent-color: #13b52d;
+  flex-shrink: 0;
+}
+
+.details { flex: 1; min-width: 0; }
+
+.code {
+  font-size: 23px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.description {
+  font-size: 17px;
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+
+.status {
+  color: #008f3c;
+  font-size: 11px;
+  font-weight: bold;
+}
+
+.progress {
+  background: #e2e9f8;
+  border-radius: 20px;
+  padding: 20px 15px;
+  margin-top: 28px;
+}
+
+.progress-info {
+  font-weight: bold;
+  color: #09294b;
+  margin-bottom: 12px;
+}
+
+.bar {
+  height: 13px;
+  background: #c3cee2;
+  border-radius: 20px;
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  width: 0%;
+  background: #12ca32;
+  transition: width .3s;
+}
+
+nav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  background: #061e3d;
+  display: flex;
+  justify-content: space-around;
+  border-top: 2px solid #65ff00;
+  padding: 12px 0 9px;
+}
+
+nav button {
+  background: none;
+  border: none;
+  color: white;
+  font-size: 11px;
+  padding: 5px;
+}
+
+nav button.active {
+  color: #65ff00;
+  font-weight: bold;
+}
+
+nav span {
+  display: block;
+  font-size: 23px;
+  margin-bottom: 5px;
+}
+
+.empty {
+  text-align: center;
+  padding: 25px;
+  color: #667085;
+}
+
+input[type=file] { display: none; }
+</style>
+</head>
+
+<body>
+
+<header>
+  <div class="brand">
+    <div class="logo">⌕</div>
+    <div>
+      <div class="brand-name">WYSZUKI<span>WAJKA</span></div>
+      <div class="subtitle">WYSZUKIWARKA INDEKSÓW</div>
+    </div>
+  </div>
+</header>
+
+<main>
+
+  <div class="search">
+    <input id="search" type="search"
+      placeholder="Wpisz numer lub nazwę...">
+    <button onclick="document.getElementById('search').focus()">⌕</button>
+  </div>
+
+  <div class="actions">
+    <button class="action scan"
+      onclick="document.getElementById('photo').click()">
+      📷 SKANUJ
+      <small>Zdjęcie lub aparat</small>
+    </button>
+
+    <button class="action import"
+      onclick="document.getElementById('file').click()">
+      📄 IMPORTUJ PLIK
+      <small>Excel, Word, PDF, TXT</small>
+    </button>
+  </div>
+
+  <input type="file" id="photo" accept="image/*" capture="environment">
+  <input type="file" id="file" accept=".txt,.csv">
+
+  <div class="section">
+    <span>WYNIKI WYSZUKIWANIA</span>
+    <span id="count">3 pozycje</span>
+  </div>
+
+  <div id="results"></div>
+
+  <div class="progress">
+    <div class="progress-info">
+      POSTĘP LISTY
+      <div id="progressText">0 / 3 zaznaczone</div>
+    </div>
+    <div class="bar">
+      <div class="bar-fill" id="barFill"></div>
+    </div>
+    <p id="percent">0%</p>
+  </div>
+
+</main>
+
+<nav>
+  <button class="active"><span>⌕</span>Wyszukaj</button>
+  <button><span>▤</span>Moje listy</button>
+  <button><span>◷</span>Historia</button>
+  <button><span>⚙</span>Ustawienia</button>
+</nav>
+
+<script>
+const initialItems = [
+  {code:"W-0001",name:"wtrysk"},
+  {code:"T-00315-01",name:"element montażowy"},
+  {code:"6384828",name:"left perforation"}
+];
+
+let items;
+
+try {
+  items = JSON.parse(localStorage.getItem("wyszukiwajka_items"));
+  if (!Array.isArray(items)) items = initialItems;
+} catch(e) {
+  items = initialItems;
+}
+
+const search = document.getElementById("search");
+
+function save() {
+  localStorage.setItem("wyszukiwajka_items",JSON.stringify(items));
+}
+
+function render() {
+  const query = search.value.toLowerCase().trim();
+
+  const filtered = items.filter(item =>
+    (item.code + " " + item.name).toLowerCase().includes(query)
+  );
+
+  document.getElementById("count").textContent =
+    filtered.length + " pozycji";
+
+  const results = document.getElementById("results");
+  results.innerHTML = "";
+
+  if (!filtered.length) {
+    results.innerHTML =
+      '<div class="empty">Nie znaleziono pasujących pozycji.</div>';
+  }
+
+  filtered.forEach(item => {
+    const row = document.createElement("label");
+    row.className = "result" + (item.done ? " done" : "");
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = !!item.done;
+
+    checkbox.addEventListener("change", () => {
+      item.done = checkbox.checked;
+      save();
+      render();
+    });
+
+    const details = document.createElement("div");
+    details.className = "details";
+
+    const code = document.createElement("div");
+    code.className = "code";
+    code.textContent = item.code;
+
+    const name = document.createElement("div");
+    name.className = "description";
+    name.textContent = item.name;
+
+    details.append(code,name);
+
+    if (item.done) {
+      const status = document.createElement("div");
+      status.className = "status";
+      status.textContent = "✓ ZAZNACZONO";
+      details.append(status);
+    }
+
+    row.append(checkbox,details);
+    results.append(row);
+  });
+
+  const completed = items.filter(item => item.done).length;
+  const total = items.length;
+  const percent = total ? Math.round(completed / total * 100) : 0;
+
+  document.getElementById("progressText").textContent =
+    completed + " / " + total + " zaznaczone";
+
+  document.getElementById("barFill").style.width = percent + "%";
+  document.getElementById("percent").textContent = percent + "%";
+}
+
+search.addEventListener("input",render);
+
+document.getElementById("file").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  if (!/\.(txt|csv)$/i.test(file.name)) {
+    alert("Na razie obsługujemy TXT i CSV. Excel, Word i PDF dodamy w kolejnym etapie.");
+    e.target.value = "";
+    return;
+  }
+
+  const text = await file.text();
+  const lines = text.split(/\r?\n/).filter(line => line.trim());
+
+  items = lines.map(line => {
+    const parts = line.split(/[;,\t]/);
+    return {
+      code: (parts[0] || "").trim(),
+      name: (parts.slice(1).join(" ") || "").trim(),
+      done: false
+    };
+  }).filter(item => item.code);
+
+  save();
+  search.value = "";
+  render();
+  alert("Wczytano " + items.length + " pozycji.");
+  e.target.value = "";
+});
+
+render();
+</script>
+
+</body>
+</html>
