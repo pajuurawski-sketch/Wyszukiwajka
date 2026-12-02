@@ -1,1 +1,17 @@
 
+{
+  "name": "wyszukiwajka",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Wyszukiwarka numerow i indeksow",
+  "scripts": {
+    "build": "mkdir -p www && cp index.html www/index.html"
+  },
+  "dependencies": {
+    "@capacitor/core": "6.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "6.2.0",
+    "@capacitor/android": "6.2.0"
+  }
+}
