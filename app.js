@@ -768,19 +768,49 @@
   function escHtml(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]); }); }
   function reportWordHtml(data) {
     var r = Core.buildReport(data.items), date = data.date.toLocaleString('pl-PL');
+    var BASE = 'color:#000000;background-color:#ffffff;';
+    var TD = BASE + 'border:1px solid #000000;padding:5px 7px;vertical-align:top;font-family:Arial,sans-serif;font-size:11pt;';
     var rows = '';
-    function section(title, items, state) {
+    function cell(v, extra, attr) { return '<td ' + (attr || '') + ' bgcolor="#ffffff" style="' + TD + (extra || '') + '"><font color="#000000">' + v + '</font></td>'; }
+    function section(title, items, bold) {
       if (!items.length) return;
-      rows += '<tr><td colspan="5" style="background:#dce6f1;font-weight:bold">' + title + '</td></tr>';
-      items.forEach(function (it) { rows += '<tr><td>' + escHtml(it.no || '') + '</td><td>' + escHtml(it.code || '') + '</td><td>' + escHtml(it.name || '') + '</td><td>' + escHtml(it.qty == null ? '' : Core.fmtQty(it.qty)) + '</td><td>' + escHtml(it.qtyOrd == null ? '' : Core.fmtQty(it.qtyOrd)) + '</td></tr>'; });
+      rows += '<tr><td colspan="5" bgcolor="#d9d9d9" style="color:#000000;background-color:#d9d9d9;border:1px solid #000000;padding:6px 7px;font-family:Arial,sans-serif;font-size:12pt;font-weight:bold"><font color="#000000">' + title + ' (' + items.length + ')</font></td></tr>';
+      items.forEach(function (it) {
+        rows += '<tr>' + cell(escHtml(it.no || ''), 'width:6%;text-align:center;') +
+          cell(escHtml(it.code || ''), 'width:22%;white-space:nowrap;font-family:Consolas,\'Courier New\',monospace;font-size:12pt;font-weight:bold;') +
+          cell(escHtml(it.name || ''), 'width:44%;' + (bold ? 'font-weight:bold;' : '')) +
+          cell(escHtml(it.qty == null ? '' : Core.fmtQty(it.qty)), 'width:14%;text-align:center;font-weight:bold;') +
+          cell(escHtml(it.qtyOrd == null ? '' : Core.fmtQty(it.qtyOrd) + (it.unit ? ' ' + it.unit : '')), 'width:14%;text-align:center;') + '</tr>';
+      });
     }
-    section('DO ZROBIENIA – NIE DOJECHAŁO', r.missing, 'missing');
-    section('NIEPEŁNE ILOŚCI', r.partial, 'partial');
-    section('ZAZNACZONE / KOMPLETNE', r.ok, 'ok');
-    return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Raport odbioru</title></head><body style="font-family:Arial,sans-serif;color:#14243a"><h1>RAPORT ODBIORU Z MAGAZYNU</h1>' +
-      '<p><b>Zlecenie:</b> ' + escHtml(data.order) + '<br><b>Nr WZ:</b> ' + escHtml(data.wz || '—') + '<br><b>Sprawdził:</b> ' + escHtml(data.by || '—') + '<br><b>Lista:</b> ' + escHtml(data.list) + '<br><b>Data:</b> ' + escHtml(date) + '</p>' +
-      '<p><b>Podsumowanie:</b> ' + r.checked + ' zaznaczone, ' + r.missing.length + ' braków, ' + r.partial.length + ' niepełnych ilości, razem ' + r.total + ' pozycji.</p>' +
-      '<table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;width:100%"><thead><tr style="background:#09294b;color:white"><th>Lp</th><th>Indeks</th><th>Nazwa</th><th>Ilość WZ</th><th>Ilość zamówiona</th></tr></thead><tbody>' + rows + '</tbody></table></body></html>';
+    section('DO ZROBIENIA – NIE DOJECHAŁO', r.missing, true);
+    section('NIEPEŁNE ILOŚCI', r.partial, false);
+    section('ZAZNACZONE / KOMPLETNE', r.ok, false);
+
+    // indeksy jako zwykły tekst, jeden pod drugim – łatwo zaznaczyć i skopiować
+    function copyBlock(title, items) {
+      var codes = items.filter(function (it) { return it.code; });
+      if (!codes.length) return '';
+      return '<h3 style="color:#000000;font-family:Arial,sans-serif;margin:18px 0 6px">' + title + '</h3>' +
+        codes.map(function (it) { return '<p style="margin:0;color:#000000;font-family:Consolas,\'Courier New\',monospace;font-size:13pt">' + escHtml(it.code) + '</p>'; }).join('');
+    }
+    var copy = copyBlock('Indeksy do skopiowania – DO ZROBIENIA', r.missing) + copyBlock('Indeksy do skopiowania – NIEPEŁNE ILOŚCI', r.partial);
+
+    var P = 'color:#000000;font-family:Arial,sans-serif;font-size:11pt;margin:2px 0;';
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light"><title>Raport odbioru</title>' +
+      '<style>:root{color-scheme:light only}html,body{background:#ffffff!important;color:#000000!important}*{color:#000000}</style></head>' +
+      '<body bgcolor="#ffffff" text="#000000" style="' + BASE + 'font-family:Arial,sans-serif;margin:14px"><font color="#000000">' +
+      '<h1 style="color:#000000;font-family:Arial,sans-serif;font-size:20pt;margin:0 0 10px">RAPORT ODBIORU Z MAGAZYNU</h1>' +
+      '<p style="' + P + '"><b>Zlecenie:</b> ' + escHtml(data.order) + '</p>' +
+      '<p style="' + P + '"><b>Nr WZ:</b> ' + escHtml(data.wz || '—') + '</p>' +
+      '<p style="' + P + '"><b>Sprawdził:</b> ' + escHtml(data.by || '—') + '</p>' +
+      '<p style="' + P + '"><b>Lista:</b> ' + escHtml(data.list) + '</p>' +
+      '<p style="' + P + '"><b>Data:</b> ' + escHtml(date) + '</p>' +
+      '<p style="' + P + 'margin:10px 0"><b>Podsumowanie:</b> ' + r.checked + ' zaznaczone, ' + r.missing.length + ' braków, ' + r.partial.length + ' niepełnych ilości, razem ' + r.total + ' pozycji.</p>' +
+      '<table border="1" cellspacing="0" cellpadding="6" bgcolor="#ffffff" style="border-collapse:collapse;width:100%;background-color:#ffffff;color:#000000;border:1px solid #000000">' +
+      '<thead><tr>' + ['Lp', 'Indeks', 'Nazwa', 'Ilość WZ', 'Ilość zamówiona'].map(function (h) {
+        return '<th bgcolor="#bfbfbf" style="color:#000000;background-color:#bfbfbf;border:1px solid #000000;padding:6px 7px;font-family:Arial,sans-serif;font-size:11pt"><font color="#000000">' + h + '</font></th>'; }).join('') +
+      '</tr></thead><tbody>' + rows + '</tbody></table>' + copy + '</font></body></html>';
   }
   /* Wtyczki Capacitora (Filesystem / Share) – dostępne tylko w zainstalowanej aplikacji (APK) */
   function nativePlugin(name) {
