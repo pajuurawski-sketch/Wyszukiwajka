@@ -725,10 +725,14 @@
     if (!shown.length) box.append(el('div', { class: 'empty', text: 'Spróbuj poprawić tekst poniżej albo zrobić ostrzejsze zdjęcie z bliska.' }));
     shown.forEach(function (r) {
       box.append(rowEl(r.it, r.list, S.settings.scopeAll && S.lists.length > 1));
-      var g = r.score >= 70 && !r.it.done ? Core.guessQty(text, r.it) : null;
-      if (g != null) box.append(el('button', { class: 'guess', text: 'Na WZ: ' + Core.fmtQty(g) + ' → wpisz i zaznacz', onclick: function () {
-        r.it.qty = g; toggle(r.it, r.list, true);
-      } }));
+      var g = r.score >= 70 ? Core.guessQty(text, r.it) : null;
+      if (g != null && (!r.it.done || r.it.qty !== g)) {
+        var label = r.it.done ? 'Na WZ: ' + Core.fmtQty(g) + ' → zapisz nową ilość (teraz ' + (r.it.qty != null ? Core.fmtQty(r.it.qty) : 'brak') + ')' : 'Na WZ: ' + Core.fmtQty(g) + ' → wpisz i zaznacz';
+        box.append(el('button', { class: 'guess', text: label, onclick: function () {
+          r.it.qty = g; r.it.done = true; r.it.doneAt = Date.now(); addHistory('mark', (r.it.code + ' ' + r.it.name).trim());
+          save(true); renderAll(); toast('Zapisano: ' + (r.it.code || r.it.name) + ' – ' + Core.fmtQty(g));
+        } }));
+      }
     });
 
     var chips = $('#ocrChips');
@@ -778,16 +782,41 @@
       '<p><b>Podsumowanie:</b> ' + r.checked + ' zaznaczone, ' + r.missing.length + ' braków, ' + r.partial.length + ' niepełnych ilości, razem ' + r.total + ' pozycji.</p>' +
       '<table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;width:100%"><thead><tr style="background:#09294b;color:white"><th>Lp</th><th>Indeks</th><th>Nazwa</th><th>Ilość WZ</th><th>Ilość zamówiona</th></tr></thead><tbody>' + rows + '</tbody></table></body></html>';
   }
+  /* Wtyczki Capacitora (Filesystem / Share) – dostępne tylko w zainstalowanej aplikacji (APK) */
+  function nativePlugin(name) {
+    try {
+      var C = window.Capacitor;
+      if (!C || !C.Plugins) return null;
+      if (C.isNativePlatform && !C.isNativePlatform()) return null;
+      return C.Plugins[name] || null;
+    } catch (e) { return null; }
+  }
+  function browserDownload(blob, filename) {
+    var a = el('a', { href: URL.createObjectURL(blob), download: filename });
+    document.body.append(a); a.click(); setTimeout(function () { a.remove(); }, 1500);
+  }
   async function deliverWord(html, filename) {
     var FS = nativePlugin('Filesystem'), SH = nativePlugin('Share');
-    if (FS && SH) {
-      var w = await FS.writeFile({ path: filename, data: html, directory: 'CACHE' });
-      await SH.share({ title: filename, text: 'Edytowalny raport Word', url: w.uri, dialogTitle: 'Zapisz lub wyślij raport Word' }); return;
+    if (FS) {
+      try {
+        // encoding: 'utf8' jest konieczne – bez niego wtyczka traktuje tekst jako base64 i plik wychodzi uszkodzony
+        var w = await FS.writeFile({ path: filename, data: '\ufeff' + html, directory: 'CACHE', encoding: 'utf8' });
+        if (SH) {
+          await SH.share({ title: filename, text: 'Edytowalny raport Word', url: w.uri, dialogTitle: 'Zapisz lub wyślij raport Word' });
+          return;
+        }
+        // brak Share: zapisz na stałe w Dokumentach
+        var d = await FS.writeFile({ path: filename, data: '\ufeff' + html, directory: 'DOCUMENTS', encoding: 'utf8', recursive: true });
+        toast('Zapisano w Dokumentach: ' + filename); return;
+      } catch (e) {
+        if (e && /cancel|dismiss/i.test(String(e.message || e))) return; // użytkownik zamknął okno udostępniania
+        console.error(e);
+      }
     }
     var blob = new Blob(['\ufeff', html], { type: 'application/msword;charset=utf-8' }), file;
     try { file = new File([blob], filename, { type: 'application/msword' }); } catch (e) {}
     if (file && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: filename }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
-    var a = el('a', { href: URL.createObjectURL(blob), download: filename }); document.body.append(a); a.click(); setTimeout(function () { a.remove(); }, 1500);
+    browserDownload(blob, filename);
   }
   async function makeReport() {
     var l = repList; if (!l) return;
