@@ -468,7 +468,7 @@
   async function preflightLang(lang) {
     var langs = lang.split('+');
     for (var i = 0; i < langs.length; i++) {
-      var url = abs('vendor/tesseract/lang/' + langs[i] + '.traineddata.gz');
+      var url = abs('vendor/tesseract/lang/' + langs[i] + '.traineddata');
       var ctrl = new AbortController(), timer = setTimeout(function () { ctrl.abort(); }, 15000), r;
       try { r = await fetch(url, { signal: ctrl.signal }); }
       catch (e) { throw new Error('Nie można odczytać danych języka „' + langs[i] + '” z aplikacji (' + (e && e.message || e) + ').'); }
@@ -497,6 +497,7 @@
       corePath: abs('vendor/tesseract/core'),
       langPath: abs('vendor/tesseract/lang'),
       cacheMethod: 'none',
+      gzip: false, // pliki języka są w aplikacji rozpakowane (.traineddata)
       logger: function (m) { if (progressCb) progressCb(m); }
     }), 90000, 'Silnik OCR nie uruchomił się w 90 s. Zamknij aplikację całkiem, otwórz ją ponownie i spróbuj jeszcze raz.');
     worker = w; workerLang = lang;

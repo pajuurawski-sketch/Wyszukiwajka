@@ -52,10 +52,14 @@ const cores = fs.readdirSync(coreDir).filter(f => /^tesseract-core.*lstm.*\.(js|
 if (!cores.length) throw new Error('Nie znaleziono plików tesseract.js-core (lstm).');
 cores.forEach(f => copy(path.join(coreDir, f), path.join(v, 'tesseract', 'core', f)));
 
-// dane językowe OCR (offline)
+// dane językowe OCR (offline) – rozpakowane (.traineddata), bo pliki .gz nie były widoczne w aplikacji (HTTP 404)
+const zlib = require('zlib');
 for (const lang of ['eng', 'pol']) {
-  copy(find('@tesseract.js-data/' + lang, lang + '.traineddata.gz', '4.0.0_best_int'),
-    path.join(v, 'tesseract', 'lang', lang + '.traineddata.gz'));
+  const src = find('@tesseract.js-data/' + lang, lang + '.traineddata.gz', '4.0.0_best_int');
+  const dst = path.join(v, 'tesseract', 'lang', lang + '.traineddata');
+  mkdir(path.dirname(dst));
+  fs.writeFileSync(dst, zlib.gunzipSync(fs.readFileSync(src)));
+  console.log('Język OCR ' + lang + ': ' + (fs.statSync(dst).size / 1048576).toFixed(1) + ' MB');
 }
 
 const mb = walk(www).reduce((s, f) => s + fs.statSync(f).size, 0) / 1048576;
