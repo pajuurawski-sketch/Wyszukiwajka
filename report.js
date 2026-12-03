@@ -92,11 +92,19 @@
       text(String(items.length), PW - M - 10, y + 17.5, 12, true, color, 'right');
       y += 32;
       tableHead();
+      var prevSec = null;
       items.forEach(function (it) {
+        if (it.sec && it.sec !== prevSec) {
+          if (ensure(40)) { text(title + ' (cd.)', M, y + 8, 9, true, color); y += 14; tableHead(); }
+          text(it.sec, M + 2, y + 11, 9.5, true, COL.navy);
+          ctx.strokeStyle = COL.navy; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(M, y + 15); ctx.lineTo(PW - M, y + 15); ctx.stroke();
+          y += 19;
+        }
+        prevSec = it.sec || '';
         font(10.5, true);
         var codeL = wrap(ctx, it.code || '—', W.code);
         font(10, false);
-        var nameL = wrap(ctx, it.name || '', W.name);
+        var nameL = wrap(ctx, (it.name || '') + (it.info ? '   / ' + it.info : ''), W.name);
         var n = Math.max(codeL.length, nameL.length, 1);
         var h = n * 12.5 + 8;
         if (ensure(h + 2)) { text(title + ' (cd.)', M, y + 8, 9, true, color); y += 14; tableHead(); }
@@ -105,7 +113,7 @@
         text(it.no || '', X.no, y + 12, 10, false, COL.grey);
         codeL.forEach(function (l, i) { text(l, X.code, y + 12 + i * 12.5, 10.5, true); });
         nameL.forEach(function (l, i) { text(l, X.name, y + 12 + i * 12.5, 10, false); });
-        if (it.qtyOrd != null) text(Core.fmtQty(it.qtyOrd), X.ord + W.ord, y + 12, 10, false, '#101010', 'right');
+        if (it.qtyOrd != null) text(Core.fmtQty(it.qtyOrd) + (it.unit ? ' ' + it.unit : ''), X.ord + W.ord, y + 12, 10, false, '#101010', 'right');
         if (it.qty != null) text(Core.fmtQty(it.qty), X.qty + W.qty, y + 12, 10, true, st === 'partial' ? COL.amber : COL.green, 'right');
         else if (kind === 'ok' && it.qtyOrd != null) text('brak', X.qty + W.qty, y + 12, 9, false, COL.grey, 'right');
         ctx.strokeStyle = COL.line; ctx.lineWidth = 0.6;

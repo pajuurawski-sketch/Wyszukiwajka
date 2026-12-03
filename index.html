@@ -145,6 +145,20 @@
   </div>
 </div>
 
+<!-- ilość po kliknięciu pozycji -->
+<div id="qsheet" class="sheet hidden">
+  <div class="sheet-body">
+    <div class="sheet-head"><b id="qTitle"></b></div>
+    <p id="qName" class="qname"></p>
+    <p id="qOrd" class="muted"></p>
+    <label class="field">Ilość z dokumentu WZ<input id="qInput" type="text" inputmode="decimal" autocomplete="off"></label>
+    <p id="qErr" class="err"></p>
+    <button class="primary" id="qOk">Zatwierdź</button>
+    <button class="secondary" id="qCancel">Anuluj</button>
+    <button class="secondary hidden" id="qUndo">Odznacz pozycję</button>
+  </div>
+</div>
+
 <!-- raport PDF -->
 <div id="rsheet" class="sheet hidden">
   <div class="sheet-body">

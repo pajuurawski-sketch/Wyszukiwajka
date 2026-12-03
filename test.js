@@ -52,4 +52,13 @@ li[0].done=true; li[0].qtyOrd=10; li[0].qty=6; li[1].done=true; li[1].qtyOrd=2; 
 const rep=C.buildReport(li);
 assert.strictEqual(rep.partial.length,1); assert.strictEqual(rep.ok.length,1); assert.strictEqual(rep.missing.length,1); assert.strictEqual(rep.checked,2);
 assert.strictEqual(C.fmtQty(10.5),'10,5');
+// lista z sekcjami (jak w Wordzie)
+const doc = ["DREWNO / LAKIERNIA MOKRA:","","1. 0718207_Carcas back black_1szt / 38","2. 0706339_front drawer 02_1szt / 38","13. 0656609_Header body _1szt / 40","14. 0654907_Left side board_1szt","21. 0654798_Carcass body corner _2szt / 80 + 2 PSP","METAL:","22. 0654794_Golden body vertical beam _1szt / 39"].join("\n");
+const sd = C.textToItems(doc);
+console.log(sd);
+assert.strictEqual(sd.length,6);
+assert.deepStrictEqual(sd[0],{code:'0718207',name:'Carcas back black',no:'1',qtyOrd:1,unit:'szt',info:'38',sec:'DREWNO / LAKIERNIA MOKRA'});
+assert.strictEqual(sd[1].name,'front drawer 02'); assert.strictEqual(sd[2].name,'Header body');
+assert.strictEqual(sd[3].info,undefined); assert.strictEqual(sd[4].qtyOrd,2); assert.strictEqual(sd[4].info,'80 + 2 PSP');
+assert.strictEqual(sd[5].sec,'METAL');
 console.log('OK');

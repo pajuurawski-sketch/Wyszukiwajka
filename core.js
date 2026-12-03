@@ -18,6 +18,9 @@
     it.no = it.no == null ? '' : String(it.no).trim();
     it.qtyOrd = (typeof it.qtyOrd === 'number' && isFinite(it.qtyOrd)) ? it.qtyOrd : null; // ilość zamówiona (z listy)
     it.qty = (typeof it.qty === 'number' && isFinite(it.qty)) ? it.qty : null;             // ilość z WZ
+    it.sec = it.sec ? String(it.sec) : '';
+    it.info = it.info ? String(it.info) : '';
+    it.unit = it.unit ? String(it.unit) : '';
     it._h = norm(it.code + ' ' + it.name);
     it._c = compact(it.code);
     it._n = norm(it.name);
@@ -138,12 +141,15 @@
     var seen = new Set(), out = [];
     list.forEach(function (it) {
       if (!it || (!it.code && !it.name)) return;
-      var k = (it.code + '|' + it.name + '|' + (it.no || '')).toLowerCase();
+      var k = (it.code + '|' + it.name + '|' + (it.no || '') + '|' + (it.sec || '')).toLowerCase();
       if (seen.has(k)) return;
       seen.add(k);
       var o = { code: it.code, name: it.name };
       if (it.no) o.no = it.no;
       if (it.qtyOrd != null) o.qtyOrd = it.qtyOrd;
+      if (it.sec) o.sec = it.sec;
+      if (it.info) o.info = it.info;
+      if (it.unit) o.unit = it.unit;
       out.push(o);
     });
     return out;
@@ -168,7 +174,55 @@
   }
 
   function textToItems(text) {
+    var withSec = linesToItems(String(text || '').split(/\r?\n/));
+    if (withSec) return withSec;
     return dedupe(String(text || '').split(/\r?\n/).map(function (l) { return parseLine(l); }));
+  }
+
+  /* ---------- LISTA Z SEKCJAMI ----------
+     Linia z numerem  „5. 0706337_side of drawer right_1szt / 74”  = pozycja do zaznaczenia,
+     linia bez numeru „DREWNO / LAKIERNIA MOKRA:”                    = tytuł sekcji (nie do zaznaczania). */
+  var UNIT_RE = /[_\s]*(\d+(?:[.,]\d+)?)\s*(szt\.?|kpl\.?|ks|mb|kg|op\.?|opak\.?|m)\s*$/i;
+
+  function parseOrderLine(rest) {
+    var t = String(rest || '').replace(/\u00a0/g, ' ').trim();
+    var info = '';
+    var ex = /\s\/\s*(.+)$/.exec(t);                      // „ / 38”, „ / 80 + 2 PSP”
+    if (ex) { info = ex[1].trim(); t = t.slice(0, ex.index).trim(); }
+    var qty = null, unit = '';
+    var u = UNIT_RE.exec(t);
+    if (u) { qty = parseFloat(u[1].replace(',', '.')); unit = u[2].replace(/\.$/, '').toLowerCase(); t = t.slice(0, u.index).trim(); }
+    var code = '', name = t;
+    var m = /^([A-Za-z0-9][A-Za-z0-9.\-]*)_+\s*(.*)$/.exec(t);   // indeks_nazwa
+    if (m) { code = m[1]; name = m[2]; }
+    else { var p = parseLine(t, true); if (p) { code = p.code; name = p.name; } }
+    name = name.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
+    var it = { code: code, name: name };
+    if (qty != null) { it.qtyOrd = qty; if (unit) it.unit = unit; }
+    if (info) it.info = info;
+    return it;
+  }
+
+  function linesToItems(lines) {
+    var numbered = lines.filter(function (l) { return /^\s*\d{1,4}\s*[.)]\s+\S/.test(l); }).length;
+    if (!numbered) return null;
+    var out = [], sec = '';
+    lines.forEach(function (l) {
+      var t = String(l || '').replace(/\u00a0/g, ' ').trim();
+      if (!t) return;
+      var m = /^(\d{1,4})\s*[.)]\s+(\S.*)$/.exec(t);
+      if (m) {
+        var it = parseOrderLine(m[2]);
+        it.no = m[1];
+        if (sec) it.sec = sec;
+        out.push(it);
+      } else {
+        var hasCode = t.split(/\s+/).some(function (tok) { return looksLikeCode(tok.replace(/[,:;]+$/, '')); });
+        if (hasCode) { var p = parseLine(t); if (p) { if (sec) p.sec = sec; out.push(p); } }   // pozycja bez numeru, ale z kodem
+        else sec = t.replace(/[:\s]+$/, '');                                                  // tytuł sekcji
+      }
+    });
+    return dedupe(out);
   }
 
   function parseCSV(text) {
@@ -323,7 +377,7 @@
   function fmtQty(n) { return n == null ? '' : String(Math.round(n * 1000) / 1000).replace('.', ','); }
 
   var api = {
-    parseQty: parseQty, guessQty: guessQty, itemState: itemState, buildReport: buildReport, fmtQty: fmtQty,
+    parseQty: parseQty, linesToItems: linesToItems, parseOrderLine: parseOrderLine, guessQty: guessQty, itemState: itemState, buildReport: buildReport, fmtQty: fmtQty,
     norm: norm, compact: compact, ocrKey: ocrKey, prepareItem: prepareItem,
     parseLine: parseLine, cellsToItem: cellsToItem, rowsToItems: rowsToItems,
     textToItems: textToItems, parseCSV: parseCSV, dedupe: dedupe,

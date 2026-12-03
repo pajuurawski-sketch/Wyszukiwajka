@@ -136,3 +136,15 @@ button.guess { display: block; width: 100%; margin: -6px 0 12px; padding: 11px; 
 .field { display: block; font-weight: bold; color: #09294b; margin-top: 12px; font-size: 14px; }
 .field input { display: block; width: 100%; margin-top: 5px; font-size: 17px; padding: 12px; border: 2px solid #d1d9ed; border-radius: 12px; font-weight: normal; }
 #rsheet { z-index: 25; }
+
+/* okno ilości, nagłówki sekcji */
+#qsheet { z-index: 35; }
+.qname { font-size: 20px; font-weight: 600; margin: 4px 0; }
+.err { color: #b42318; font-weight: bold; min-height: 20px; margin: 6px 0; }
+#qInput { font-size: 32px; font-weight: 800; text-align: center; padding: 14px; }
+.sectitle { margin: 18px 4px 8px; padding: 10px 14px; border-left: 6px solid #20df00; background: #e2e9f8; border-radius: 8px; font-size: 17px; font-weight: 800; letter-spacing: .5px; color: #09294b; text-transform: uppercase; }
+.result { cursor: pointer; }
+.result input[type=checkbox] { pointer-events: none; }
+.qtybox { cursor: pointer; }
+.qtyval { min-width: 56px; padding: 8px 6px; font-size: 20px; font-weight: 800; border: 2px dashed #c3cee2; border-radius: 12px; background: #fff; color: #667085; }
+.qtybox.has .qtyval { border-style: solid; border-color: #0b8a2a; color: #0b8a2a; }

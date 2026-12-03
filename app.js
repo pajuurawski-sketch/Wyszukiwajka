@@ -132,12 +132,18 @@
     return n == null || !isFinite(n) ? null : n;
   }
 
+  function ordText(it) {
+    var p = [];
+    if (it.qtyOrd != null) p.push('zamówiono: ' + Core.fmtQty(it.qtyOrd) + (it.unit ? ' ' + it.unit : ''));
+    if (it.info) p.push('/ ' + it.info);
+    return p.join('   ');
+  }
+
   function rowEl(it, list, showList) {
     var st = Core.itemState(it);
     var row = el('div', { class: 'result' + (it.done ? ' done' : '') + (st === 'partial' ? ' partial' : '') });
-    var cb = el('input', { type: 'checkbox', 'aria-label': 'Zaznacz' });
+    var cb = el('input', { type: 'checkbox', 'aria-label': 'Zaznaczone', tabindex: '-1' });
     cb.checked = !!it.done;
-    cb.addEventListener('change', function () { toggle(it, list, cb.checked); });
     var d = el('div', { class: 'details' });
     var head = el('div', { class: 'code' });
     if (it.no) head.append(el('span', { class: 'lp', text: it.no }));
@@ -145,28 +151,47 @@
     if (it.code || it.no) d.append(head);
     if (it.name) d.append(el('div', { class: 'description' + (it.code ? '' : ' solo'), text: it.name }));
     if (showList) d.append(el('div', { class: 'tag', text: list.name }));
-    if (it.qtyOrd != null) d.append(el('div', { class: 'ord', text: 'zamówiono: ' + Core.fmtQty(it.qtyOrd) }));
+    if (ordText(it)) d.append(el('div', { class: 'ord', text: ordText(it) }));
     if (st === 'partial') d.append(el('div', { class: 'status warn', text: '⚠ NIEPEŁNA ILOŚĆ (' + Core.fmtQty(it.qty) + ' z ' + Core.fmtQty(it.qtyOrd) + ')' }));
     else if (it.done) d.append(el('div', { class: 'status', text: '✓ ZAZNACZONO' }));
 
-    var q = el('div', { class: 'qtybox' }, el('small', { text: 'ilość WZ' }));
-    var qi = el('input', { class: 'qty', type: 'text', inputmode: 'decimal', placeholder: '—', 'aria-label': 'Ilość z WZ' });
-    qi.value = it.qty != null ? Core.fmtQty(it.qty) : '';
-    qi.addEventListener('change', function () {
-      var n = parseNum(qi.value);
-      it.qty = n;
-      if (n != null && n > 0 && !it.done) { toggle(it, list, true); return; } // wpisanie ilości = towar jest
-      save(); renderAll();
-    });
-    q.append(qi);
-
-    row.addEventListener('click', function (e) {
-      if (e.target === cb || e.target.closest('.qtybox')) return;
-      cb.checked = !cb.checked;
-      toggle(it, list, cb.checked);
-    });
+    var q = el('div', { class: 'qtybox' + (it.qty != null ? ' has' : '') },
+      el('small', { text: 'ilość WZ' }),
+      el('div', { class: 'qtyval', text: it.qty != null ? Core.fmtQty(it.qty) : '✎' }));
+    row.addEventListener('click', function () { openQty(it, list); });
     row.append(cb, d, q);
     return row;
+  }
+
+  /* ----- okno ilości: klik w pozycję -> wpisz ilość -> Zatwierdź ----- */
+  var qCur = null;
+  function openQty(it, list) {
+    qCur = { it: it, list: list };
+    $('#qTitle').textContent = (it.no ? it.no + '. ' : '') + (it.code || it.name);
+    $('#qName').textContent = it.code ? it.name : '';
+    $('#qOrd').textContent = ordText(it);
+    var inp = $('#qInput');
+    inp.value = it.qty != null ? Core.fmtQty(it.qty) : '';
+    inp.placeholder = it.qtyOrd != null ? Core.fmtQty(it.qtyOrd) : 'ilość';
+    $('#qErr').textContent = '';
+    $('#qUndo').classList.toggle('hidden', !it.done);
+    $('#qsheet').classList.remove('hidden');
+    setTimeout(function () { inp.focus(); inp.select(); }, 60);
+  }
+  function closeQty() { $('#qsheet').classList.add('hidden'); qCur = null; }
+  function confirmQty() {
+    if (!qCur) return;
+    var n = parseNum($('#qInput').value);
+    if (n == null || n <= 0) { $('#qErr').textContent = 'Wpisz ilość z dokumentu WZ (liczba większa od 0).'; return; }
+    var c = qCur;
+    c.it.qty = n;
+    closeQty();
+    toggle(c.it, c.list, true); // zaznacza, zapisuje i odświeża
+  }
+  function undoQty() {
+    if (!qCur) return;
+    var c = qCur; c.it.qty = null; closeQty();
+    toggle(c.it, c.list, false);
   }
 
   function plural(n) {
@@ -192,7 +217,12 @@
     var box = $('#results');
     box.textContent = '';
     if (!res.length) box.append(el('div', { class: 'empty', text: 'Nie znaleziono pasujących pozycji.' }));
-    res.slice(0, limit).forEach(function (r) { box.append(rowEl(r.it, r.list, S.settings.scopeAll && S.lists.length > 1)); });
+    var prevSec = null, heads = !$('#search').value.trim() && !(S.settings.scopeAll && S.lists.length > 1);
+    res.slice(0, limit).forEach(function (r) {
+      if (heads && r.it.sec && r.it.sec !== prevSec) { box.append(el('div', { class: 'sectitle', text: r.it.sec })); }
+      prevSec = r.it.sec || '';
+      box.append(rowEl(r.it, r.list, S.settings.scopeAll && S.lists.length > 1));
+    });
     var more = $('#btnMore');
     if (res.length > limit) { more.textContent = 'Pokaż więcej (' + (res.length - limit) + ')'; more.classList.remove('hidden'); }
     else more.classList.add('hidden');
@@ -315,49 +345,39 @@
 
   async function parseDocx(file) {
     needLib('mammoth', window.mammoth);
-    var res = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
+    // Numeracja z Worda jest automatyczna i nie ma jej w tekście – wstawiamy ją sami („5. …”),
+    // żeby numery z dokumentu zgadzały się z numerami w aplikacji.
+    var counters = [];
+    var opts = {};
+    if (mammoth.transforms && mammoth.transforms.paragraph) {
+      opts.transformDocument = mammoth.transforms.paragraph(function (p) {
+        var n = p.numbering;
+        if (!n || n.isOrdered === false) return p;
+        var lv = n.level ? parseInt(n.level, 10) || 0 : 0;
+        counters[lv] = (counters[lv] || 0) + 1;
+        counters.length = lv + 1;                       // niższe poziomy liczymy od nowa
+        var run = { type: 'run', children: [{ type: 'text', value: counters[lv] + '. ' }] };
+        return Object.assign({}, p, { numbering: null, children: [run].concat(p.children || []) });
+      });
+    }
+    var res = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() }, opts);
     var doc = new DOMParser().parseFromString(res.value, 'text/html');
-    var all = [];
+    var tableItems = [], lines = [];
     Array.prototype.slice.call(doc.body.children).forEach(function (node) {
       if (node.tagName === 'TABLE') {
         var rows = Array.prototype.slice.call(node.rows).map(function (tr) {
           return Array.prototype.slice.call(tr.cells).map(function (td) { return td.textContent; });
         });
-        all = all.concat(Core.rowsToItems(rows));
-      } else if (node.tagName === 'UL' || node.tagName === 'OL') {
-        all = all.concat(Core.textToItems(Array.prototype.slice.call(node.children).map(function (li) { return li.textContent; }).join('\n')));
+        tableItems = tableItems.concat(Core.rowsToItems(rows));
+      } else if (node.tagName === 'OL') {
+        Array.prototype.slice.call(node.children).forEach(function (li, i) { lines.push((i + 1) + '. ' + li.textContent.replace(/\s+/g, ' ')); });
+      } else if (node.tagName === 'UL') {
+        Array.prototype.slice.call(node.children).forEach(function (li) { lines.push(li.textContent.replace(/\s+/g, ' ')); });
       } else {
-        all = all.concat(Core.textToItems(node.textContent.replace(/\n/g, ' ')));
+        lines.push(node.textContent.replace(/\s+/g, ' ').trim());
       }
     });
-    return Core.dedupe(all);
-  }
-
-  async function pdfPageLines(page) {
-    var tc = await page.getTextContent();
-    var items = tc.items.filter(function (i) { return i.str && i.str.trim(); }).map(function (i) {
-      return { s: i.str, x: i.transform[4], y: i.transform[5], w: i.width || 0, h: Math.abs(i.height || i.transform[3] || 10) };
-    });
-    items.sort(function (a, b) { return b.y - a.y || a.x - b.x; });
-    var lines = [];
-    items.forEach(function (it) {
-      var ln = lines[lines.length - 1];
-      if (ln && Math.abs(ln.y - it.y) <= Math.max(3, it.h * 0.4)) ln.parts.push(it);
-      else lines.push({ y: it.y, parts: [it] });
-    });
-    return lines.map(function (ln) {
-      ln.parts.sort(function (a, b) { return a.x - b.x; });
-      var s = '', prevEnd = null;
-      ln.parts.forEach(function (p) {
-        if (prevEnd !== null) {
-          var gap = p.x - prevEnd;
-          s += gap > Math.max(8, p.h * 1.2) ? '\t' : (gap > 1 ? ' ' : '');
-        }
-        s += p.s.trim();
-        prevEnd = p.x + p.w;
-      });
-      return s;
-    });
+    return Core.dedupe(tableItems.concat(Core.textToItems(lines.join('\n'))));
   }
 
   async function parsePdf(file) {
@@ -684,6 +704,10 @@
   }
 
   /* ================= ZDARZENIA ================= */
+  $('#qOk').addEventListener('click', confirmQty);
+  $('#qCancel').addEventListener('click', closeQty);
+  $('#qUndo').addEventListener('click', undoQty);
+  $('#qInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); confirmQty(); } });
   $('#btnReport').addEventListener('click', function () { openReport(activeList()); });
   $('#repCancel').addEventListener('click', function () { $('#rsheet').classList.add('hidden'); });
   $('#repMake').addEventListener('click', makeReport);
