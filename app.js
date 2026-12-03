@@ -749,8 +749,23 @@
 
   /* ================= RAPORT HTML ================= */
   var repList = null;
+  /* Ręcznie dodane pozycje dostają kolejny numer Lp (największy istniejący + 1). */
+  function nextNo(l) {
+    var max = 0;
+    l.items.forEach(function (it) { var n = parseInt(it.no, 10); if (n > max) max = n; });
+    return String(max + 1);
+  }
+  function numberManual(l) {
+    var changed = false;
+    l.items.forEach(function (it) {
+      // także starsze pozycje dodane ręcznie przed tą zmianą (zaznaczone, bez Lp, sekcji i ilości zamówionej)
+      if (!it.no && (it.manual || (it.done && !it.sec && it.qtyOrd == null))) { it.no = nextNo(l); it.manual = true; changed = true; }
+    });
+    if (changed) save(true);
+  }
   function openReport(l) {
     if (!l) { toast('Brak aktywnej listy.'); return; }
+    numberManual(l);
     repList = l; l.meta = l.meta || {};
     $('#repOrder').value = l.meta.order || l.name;
     $('#repWz').value = l.meta.wz || '';
@@ -777,8 +792,21 @@
     if (file && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: filename }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
     var a = el('a', { href: URL.createObjectURL(blob), download: filename }); document.body.append(a); a.click(); setTimeout(function () { a.remove(); }, 1500);
   }
+  async function copyText(text) {
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return true; } } catch (e) {}
+    var ta = el('textarea', { style: 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:.01;font-size:16px' }); ta.value = text;
+    document.body.append(ta); ta.focus(); ta.select(); try { ta.setSelectionRange(0, text.length); } catch (e) {}
+    var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} ta.remove(); return ok;
+  }
+  async function copyReport(tab) {
+    var l = repList; if (!l) return;
+    var meta = { order: $('#repOrder').value.trim(), wz: $('#repWz').value.trim(), by: $('#repBy').value.trim() };
+    var text = Report.text({ order: meta.order, wz: meta.wz, by: meta.by, list: l.name, date: new Date(), items: l.items, Core: Core }, tab);
+    toast((await copyText(text)) ? (tab ? 'Skopiowano – wklej do Excela' : 'Raport skopiowany') : 'Nie udało się skopiować');
+  }
   async function makeReport() {
     var l = repList; if (!l) return;
+    numberManual(l);
     l.meta = { order: $('#repOrder').value.trim(), wz: $('#repWz').value.trim(), by: $('#repBy').value.trim() }; S.settings.by = l.meta.by; save(true);
     $('#rsheet').classList.add('hidden'); busy('Tworzę raport HTML…');
     try {
@@ -807,7 +835,7 @@
     if (qty == null || qty <= 0) { $('#manualErr').textContent = 'Wpisz ilość większą od zera.'; $('#manualQty').focus(); return; }
     var exists = l.items.find(function (it) { return String(it.code || '').toLowerCase() === code.toLowerCase(); });
     if (exists) { $('#manualErr').textContent = 'Taki indeks już jest na liście. Wybierz go z wyników wyszukiwania.'; return; }
-    var it = Core.prepareItem({ code: code, name: name, qty: qty, done: true, doneAt: Date.now() });
+    var it = Core.prepareItem({ code: code, name: name, qty: qty, done: true, doneAt: Date.now(), no: nextNo(l), manual: true });
     l.items.push(it);
     $('#manualSheet').classList.add('hidden');
     $('#search').value = code; limit = 100; filter = 'all'; setFilterUI();
@@ -828,6 +856,8 @@
   $('#btnReport').addEventListener('click', function () { openReport(activeList()); });
   $('#repCancel').addEventListener('click', function () { $('#rsheet').classList.add('hidden'); });
   $('#repMake').addEventListener('click', makeReport);
+  $('#repCopy').addEventListener('click', function () { copyReport(false); });
+  $('#repCopyTab').addEventListener('click', function () { copyReport(true); });
   function setFilterUI() { $$('#filters button').forEach(function (b) { b.classList.toggle('on', b.dataset.f === filter); }); }
 
   $('#search').addEventListener('input', function () {

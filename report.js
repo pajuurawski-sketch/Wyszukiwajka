@@ -48,7 +48,7 @@
     'table{width:100%;border-collapse:collapse}',
     'thead th{background:var(--blue-bg);color:var(--navy);font-size:12px;text-align:left;padding:7px 8px}',
     'th.r,td.r{text-align:right;white-space:nowrap}',
-    'td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}',
+    'td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top;white-space:pre-wrap}',
     'td.lp{color:var(--grey);width:42px;white-space:nowrap}',
     'td.code{font-weight:700;overflow-wrap:anywhere;min-width:90px}',
     'td.name{overflow-wrap:anywhere}',
@@ -66,60 +66,72 @@
     '.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#111c2e;color:#fff;padding:10px 18px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}',
     '.toast.on{opacity:1}',
     '::selection{background:#ffe27a;color:#000}',
+    '.modal{position:fixed;inset:0;z-index:50;background:rgba(9,20,40,.6);display:flex;align-items:center;justify-content:center;padding:14px}',
+    '.modal-box{background:#fff;border-radius:14px;padding:14px;width:100%;max-width:600px;max-height:90vh;display:flex;flex-direction:column;gap:10px}',
+    '.modal-box p{margin:0;font-size:13px;color:var(--grey)}',
+    '.modal-box textarea{flex:1;min-height:45vh;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;border:1px solid var(--line);border-radius:8px;padding:8px;color:var(--ink)}',
     '@media(max-width:560px){body{font-size:14px}.page{padding:10px 8px 40px}.head h1{font-size:18px}.stat b{font-size:22px}.stat span{font-size:9px}td,thead th{padding:6px 5px}td.lp{width:30px}.sec-head{padding:9px 10px}}',
     '@media print{body{background:#fff}.toolbar,button,.toast{display:none!important}.page{max-width:none;padding:0}.sec{box-shadow:none;border:1px solid var(--line)}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}tr{break-inside:avoid}thead{display:table-header-group}}'
   ].join('\n');
 
-  /* Skrypt wbudowany w raport: kopiowanie całości / sekcji (zwykły tekst + tabela HTML) */
-  var JS = '(' + function () {
-    var toastEl = document.getElementById('toast'), tm;
-    function toast(t) { toastEl.textContent = t; toastEl.classList.add('on'); clearTimeout(tm); tm = setTimeout(function () { toastEl.classList.remove('on'); }, 1800); }
-    function copyData(text, html) {
-      var done = false;
-      function onCopy(e) { e.preventDefault(); e.clipboardData.setData('text/plain', text); if (html) e.clipboardData.setData('text/html', html); done = true; }
-      document.addEventListener('copy', onCopy);
-      var ta = document.createElement('textarea');
-      ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
-      document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
-      var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
-      document.removeEventListener('copy', onCopy); ta.remove();
-      if (ok || done) return Promise.resolve();
-      if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
-      return Promise.reject(new Error('no clipboard'));
+  /* Skrypt wbudowany w raport. T = gotowe teksty do schowka (all, tab, secs[]) */
+  var JS = '(' + function (T) {
+    var toastEl = document.getElementById('toast'), tm, own = false;
+    var hint = document.getElementById('hint');
+    if (hint) hint.textContent = 'Możesz też zaznaczyć dowolny fragment tekstu i skopiować go zwykłym sposobem.';
+    function toast(t) { toastEl.textContent = t; toastEl.classList.add('on'); clearTimeout(tm); tm = setTimeout(function () { toastEl.classList.remove('on'); }, 2000); }
+
+    /* okno awaryjne: tekst zaznaczony – wystarczy przytrzymać i wybrać „Kopiuj” */
+    function manual(text) {
+      var m = document.createElement('div'); m.className = 'modal';
+      m.innerHTML = '<div class="modal-box"><p>Przeglądarka nie pozwala skopiować automatycznie. Przytrzymaj tekst → „Zaznacz wszystko” → „Kopiuj”.</p><textarea></textarea><button type="button">Zamknij</button></div>';
+      var ta = m.querySelector('textarea'); ta.value = text;
+      m.querySelector('button').addEventListener('click', function () { m.remove(); });
+      document.body.appendChild(m); ta.focus(); ta.select(); try { ta.setSelectionRange(0, text.length); } catch (e) {}
     }
-    function clean(t) { return String(t || '').replace(/\s+/g, ' ').trim(); }
-    /* tab = true: kolumny rozdzielone tabulatorem (Excel); false: czytelne linie (notatki, komunikatory) */
-    function sectionText(sec, tab) {
-      var lines = [], title = clean(sec.querySelector('.sec-head .t').textContent) + ' (' + clean(sec.querySelector('.sec-head .n').textContent) + ')';
-      var mark = { missing: '✗', ok: '✓', partial: '~' };
-      lines.push(title);
-      if (tab) lines.push(['Lp', 'Indeks', 'Nazwa', 'Zam.', 'WZ'].join('\t'));
-      sec.querySelectorAll('tbody tr').forEach(function (tr) {
-        if (tr.classList.contains('grp')) { lines.push(''); lines.push(clean(tr.textContent)); return; }
-        var c = tr.children, no = clean(c[0].textContent), code = clean(c[1].textContent), name = clean(c[2].textContent), ord = clean(c[3].textContent), wz = clean(c[4].textContent);
-        if (tab) { lines.push([no, code, name, ord, wz].join('\t')); return; }
-        var st = tr.querySelector('.st'), k = st ? st.className.replace('st', '').trim() : 'missing';
-        var head = (mark[k] || '') + ' ' + (no ? no + '. ' : '') + code;
-        var rest = [name, ord ? 'zam. ' + ord : '', wz ? 'WZ: ' + wz : ''].filter(Boolean).join(' · ');
-        lines.push(head + (rest ? ' – ' + rest : ''));
+    function legacy(text) {
+      var ta = document.createElement('textarea'), ok = false;
+      ta.value = text; ta.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:.01;font-size:16px';
+      document.body.appendChild(ta); ta.focus(); ta.select();
+      try { ta.setSelectionRange(0, text.length); } catch (e) {}
+      own = true; try { ok = document.execCommand('copy'); } catch (e) {} own = false;
+      ta.remove(); return ok;
+    }
+    function copy(text) {
+      return new Promise(function (res) {
+        function fallback() { res(legacy(text)); }
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { res(true); }, fallback);
+        else fallback();
       });
-      return lines.join('\n');
-    }
-    function allText(tab) {
-      var parts = [document.getElementById('metaText').textContent.trim()];
-      document.querySelectorAll('.sec').forEach(function (s) { parts.push(sectionText(s, tab)); });
-      return parts.join('\n\n');
     }
     function flash(btn, label) { var o = btn.getAttribute('data-l') || btn.textContent; btn.setAttribute('data-l', o); btn.textContent = label; btn.classList.add('ok'); setTimeout(function () { btn.textContent = o; btn.classList.remove('ok'); }, 1500); }
-    function go(btn, text, html, msg) {
-      copyData(text, html).then(function () { flash(btn, 'Skopiowano ✓'); toast(msg); }, function () { toast('Nie udało się skopiować – zaznacz tekst ręcznie'); });
+    function go(btn, text, msg) {
+      copy(text).then(function (ok) {
+        if (ok) { flash(btn, 'Skopiowano ✓'); toast(msg); } else manual(text);
+      });
     }
-    document.getElementById('copyAll').addEventListener('click', function () { go(this, allText(false), null, 'Skopiowano cały raport'); });
-    document.getElementById('copyTab').addEventListener('click', function () { go(this, allText(true), null, 'Skopiowano (tabulatory – wklej do Excela)'); });
+    document.getElementById('copyAll').addEventListener('click', function () { go(this, T.all, 'Skopiowano cały raport'); });
+    document.getElementById('copyTab').addEventListener('click', function () { go(this, T.tab, 'Skopiowano (wklej do Excela)'); });
     document.querySelectorAll('.copySec').forEach(function (b) {
-      b.addEventListener('click', function () { go(b, sectionText(b.closest('.sec'), false), null, 'Skopiowano sekcję'); });
+      b.addEventListener('click', function () { go(b, T.secs[+b.getAttribute('data-i')], 'Skopiowano sekcję'); });
     });
-  } + ')();';
+
+    /* ręczne zaznaczenie + „Kopiuj”: komórki rozdzielamy spacją, wiersze nowym wierszem */
+    document.addEventListener('copy', function (e) {
+      if (own) return;
+      var sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount || !e.clipboardData) return;
+      var box = document.createElement('div');
+      for (var i = 0; i < sel.rangeCount; i++) box.appendChild(sel.getRangeAt(i).cloneContents());
+      box.querySelectorAll('button,.st,style,script').forEach(function (n) { n.remove(); });
+      box.querySelectorAll('td,th,dt,small,.t,.n').forEach(function (n) { n.appendChild(document.createTextNode(' ')); });
+      box.querySelectorAll('tr,dd,div,section,p,h1,pre').forEach(function (n) { n.appendChild(document.createTextNode('\n')); });
+      var text = box.textContent.replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+      if (!text) return;
+      e.clipboardData.setData('text/plain', text);
+      e.preventDefault();
+    });
+  } + ')';
 
   function rowsFor(Core, items, kind) {
     var out = '', prev = null;
@@ -129,56 +141,88 @@
       var st = Core.itemState(it);
       var ord = it.qtyOrd != null ? Core.fmtQty(it.qtyOrd) + (it.unit ? ' ' + it.unit : '') : '';
       var wz = it.qty != null ? Core.fmtQty(it.qty) : '';
-      out += '<tr><td class="lp"><span class="st ' + st + '"></span>' + esc(it.no || '') + '</td>' +
-        '<td class="code">' + esc(it.code || '—') + '</td>' +
-        '<td class="name">' + esc(it.name || '') + (it.info ? '<small>' + esc(it.info) + '</small>' : '') + '</td>' +
-        '<td class="r qty">' + esc(ord) + '</td><td class="r wz">' + esc(wz) + '</td></tr>';
+      out += '<tr><td class="lp"><span class="st ' + st + '"></span>' + esc(it.no || '') + ' </td>' +
+        '<td class="code">' + esc(it.code || '—') + ' </td>' +
+        '<td class="name">' + esc(it.name || '') + ' ' + (it.info ? '<small>' + esc(it.info) + ' </small>' : '') + '</td>' +
+        '<td class="r qty">' + esc(ord) + ' </td><td class="r wz">' + esc(wz) + ' </td></tr>';
     });
     return out;
   }
 
-  function section(Core, cls, title, items) {
+  function section(Core, cls, title, items, idx) {
     if (!items.length) return '';
     return '<section class="sec ' + cls + '"><div class="sec-head"><span class="t">' + esc(title) + '</span><span class="n">' + items.length +
-      '</span><button class="small copySec" type="button">Kopiuj</button></div>' +
+      '</span><button class="small copySec" data-i="' + idx + '" type="button">Kopiuj</button></div>' +
       '<table><thead><tr><th>Lp</th><th>Indeks</th><th>Nazwa</th><th class="r">Zam.</th><th class="r">WZ</th></tr></thead><tbody>' +
       rowsFor(Core, items, cls) + '</tbody></table></section>';
   }
 
-  /* data: { order, wz, by, list, date(Date), items, Core } → pełny dokument HTML (string) */
-  function html(data) {
+  /* ---------- teksty do schowka ---------- */
+  function sectionList(rep) {
+    return [
+      ['bad', 'DO ZROBIENIA – NIE DOJECHAŁO', rep.missing],
+      ['warn', 'NIEPEŁNE ILOŚCI (mniej niż zamówiono)', rep.partial],
+      ['ok', 'ZAZNACZONE – DOJECHAŁO', rep.ok]
+    ].filter(function (x) { return x[2].length; });
+  }
+  function sectionText(Core, title, items, tab) {
+    var mark = { missing: '✗', ok: '✓', partial: '~' }, lines = [title + ' (' + items.length + ')'], prev = null;
+    if (tab) lines.push(['Lp', 'Indeks', 'Nazwa', 'Zam.', 'WZ'].join('\t'));
+    items.forEach(function (it) {
+      if (it.sec && it.sec !== prev) { lines.push(''); lines.push(it.sec); }
+      prev = it.sec || '';
+      var name = String(it.name || '') + (it.info ? ' ' + it.info : '');
+      var ord = it.qtyOrd != null ? Core.fmtQty(it.qtyOrd) + (it.unit ? ' ' + it.unit : '') : '';
+      var wz = it.qty != null ? Core.fmtQty(it.qty) : '';
+      if (tab) { lines.push([it.no || '', it.code || '', name, ord, wz].join('\t')); return; }
+      var rest = [name.trim(), ord ? 'zam. ' + ord : '', wz ? 'WZ: ' + wz : ''].filter(Boolean).join(' · ');
+      lines.push(mark[Core.itemState(it)] + ' ' + (it.no ? it.no + '. ' : '') + (it.code || '—') + (rest ? ' – ' + rest : ''));
+    });
+    return lines.join('\n');
+  }
+  function info(data) {
     var Core = data.Core, rep = Core.buildReport(data.items), date = fmtDate(data.date || new Date());
-    var order = data.order || data.list || '—';
-    var complete = rep.missing.length === 0 && rep.partial.length === 0;
+    var order = data.order || data.list || '—', complete = rep.missing.length === 0 && rep.partial.length === 0;
     var banner = complete ? 'KOMPLET – wszystko dojechało'
       : 'BRAKI: ' + rep.missing.length + (rep.missing.length === 1 ? ' pozycja nie dojechała' : ' poz. nie dojechało') +
         (rep.partial.length ? ' · niepełne ilości: ' + rep.partial.length : '');
     var metaLines = [['Zlecenie', order], ['Lista', data.list || '—'], ['Nr WZ', data.wz || '—'], ['Sprawdził', data.by || '—'], ['Data', date]];
     var metaText = 'RAPORT ODBIORU Z MAGAZYNU\n' + metaLines.map(function (m) { return m[0] + ': ' + m[1]; }).join('\n') + '\n' + banner +
       '\nRazem: ' + rep.total + ' · Zaznaczone: ' + rep.checked + ' · Do zrobienia: ' + rep.missing.length + ' · Niepełne ilości: ' + rep.partial.length;
+    return { Core: Core, rep: rep, date: date, order: order, complete: complete, banner: banner, metaLines: metaLines, metaText: metaText };
+  }
+  /* tab=false: czytelne linie; tab=true: kolumny rozdzielone tabulatorem (Excel) */
+  function text(data, tab) {
+    var i = info(data), parts = [i.metaText];
+    sectionList(i.rep).forEach(function (x) { parts.push(sectionText(i.Core, x[1], x[2], tab)); });
+    return parts.join('\n\n');
+  }
+
+  /* data: { order, wz, by, list, date(Date), items, Core } → pełny dokument HTML (string) */
+  function html(data) {
+    var i = info(data), Core = i.Core, rep = i.rep, secs = sectionList(rep);
+    var T = { all: text(data, false), tab: text(data, true), secs: secs.map(function (x) { return sectionText(Core, x[1], x[2], false); }) };
+    var tj = JSON.stringify(T).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 
     return '<!DOCTYPE html><html lang="pl"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-      '<title>Raport odbioru ' + esc(order) + '</title><style>' + CSS + '</style></head><body>' +
+      '<title>Raport odbioru ' + esc(i.order) + '</title><style>' + CSS + '</style></head><body>' +
       '<div class="toolbar"><button id="copyAll" type="button">Kopiuj całość</button>' +
       '<button id="copyTab" type="button" class="small">Dla Excela</button>' +
-      '<span class="hint">Możesz też zaznaczyć dowolny fragment tekstu i skopiować go zwykłym sposobem.</span></div>' +
+      '<span class="hint" id="hint">Przyciski kopiowania nie działają w tej przeglądarce (wyłączony JavaScript) – zaznacz tekst i skopiuj go ręcznie albo skopiuj raport w aplikacji.</span></div>' +
       '<div class="page" id="report">' +
       '<div class="head"><h1>RAPORT ODBIORU Z MAGAZYNU</h1><p>WYSZUKIWAJKA · sprawdzenie dostawy do produkcji</p></div>' +
-      '<dl class="meta">' + metaLines.map(function (m) { return '<dt>' + m[0] + ':</dt><dd>' + esc(m[1]) + '</dd>'; }).join('') + '</dl>' +
-      '<pre id="metaText" hidden>' + esc(metaText) + '</pre>' +
-      '<div class="banner ' + (complete ? 'good' : 'bad') + '">' + esc(banner) + '</div>' +
+      '<dl class="meta">' + i.metaLines.map(function (m) { return '<dt>' + m[0] + ': </dt><dd>' + esc(m[1]) + '</dd>'; }).join('') + '</dl>' +
+      '<div class="banner ' + (i.complete ? 'good' : 'bad') + '">' + esc(i.banner) + '</div>' +
       '<div class="stats"><div class="stat s-all"><b>' + rep.total + '</b><span>RAZEM</span></div>' +
       '<div class="stat s-ok"><b>' + rep.checked + '</b><span>ZAZNACZONE</span></div>' +
       '<div class="stat s-bad"><b>' + rep.missing.length + '</b><span>DO ZROBIENIA</span></div>' +
       '<div class="stat s-warn"><b>' + rep.partial.length + '</b><span>NIEPEŁNE ILOŚCI</span></div></div>' +
       (data.items.length === 0 ? '<div class="empty">Lista jest pusta.</div>' : '') +
-      section(Core, 'bad', 'DO ZROBIENIA – NIE DOJECHAŁO', rep.missing) +
-      section(Core, 'warn', 'NIEPEŁNE ILOŚCI (mniej niż zamówiono)', rep.partial) +
-      section(Core, 'ok', 'ZAZNACZONE – DOJECHAŁO', rep.ok) +
-      '<div class="foot">WYSZUKIWAJKA · ' + esc(order) + ' · ' + esc(date) + '</div></div>' +
-      '<div class="toast" id="toast"></div><script>' + JS + '<\/script></body></html>';
+      secs.map(function (x, n) { return section(Core, x[0], x[1], x[2], n); }).join('') +
+      '<div class="foot">WYSZUKIWAJKA · ' + esc(i.order) + ' · ' + esc(i.date) + '</div></div>' +
+      '<div class="toast" id="toast"></div><script>(' + JS.slice(1, -1) + ')(' + tj + ');<\/script></body></html>';
   }
 
-  root.Report = { html: html };
+  root.Report = { html: html, text: text };
 })(typeof window !== 'undefined' ? window : this);
