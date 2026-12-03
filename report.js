@@ -19,8 +19,8 @@
     'html{-webkit-text-size-adjust:100%}',
     'body{margin:0;background:#eef2f9;color:var(--ink);font:15px/1.4 Roboto,"Segoe UI","Helvetica Neue",Arial,sans-serif}',
     '.page{max-width:900px;margin:0 auto;padding:14px 14px 40px}',
-    '.toolbar{position:sticky;top:0;z-index:5;display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 14px;background:rgba(238,242,249,.96);border-bottom:1px solid var(--line)}',
-    '.toolbar .hint{flex:1 1 200px;font-size:12px;color:var(--grey)}',
+    '.toolbar{position:sticky;top:0;z-index:20;display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 14px;background:#eef2f9;border-bottom:1px solid var(--line)}',
+    '.toolbar .hint{flex:1 1 160px;font-size:11.5px;color:var(--grey)}',
     'button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:10px 16px;cursor:pointer;background:var(--navy);color:#fff}',
     'button.small{padding:6px 12px;font-size:13px;border-radius:8px;background:#fff;color:var(--navy);border:1px solid currentColor}',
     'button.ok{background:var(--green)!important;color:#fff!important;border-color:var(--green)!important}',
@@ -87,33 +87,37 @@
       if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
       return Promise.reject(new Error('no clipboard'));
     }
-    function sectionText(sec) {
-      var lines = [], title = sec.querySelector('.sec-head .t').textContent + ' (' + sec.querySelector('.sec-head .n').textContent + ')';
+    function clean(t) { return String(t || '').replace(/\s+/g, ' ').trim(); }
+    /* tab = true: kolumny rozdzielone tabulatorem (Excel); false: czytelne linie (notatki, komunikatory) */
+    function sectionText(sec, tab) {
+      var lines = [], title = clean(sec.querySelector('.sec-head .t').textContent) + ' (' + clean(sec.querySelector('.sec-head .n').textContent) + ')';
+      var mark = { missing: '✗', ok: '✓', partial: '~' };
       lines.push(title);
+      if (tab) lines.push(['Lp', 'Indeks', 'Nazwa', 'Zam.', 'WZ'].join('\t'));
       sec.querySelectorAll('tbody tr').forEach(function (tr) {
-        if (tr.classList.contains('grp')) { lines.push(''); lines.push(tr.textContent.trim()); return; }
-        var c = tr.children;
-        lines.push([c[0].textContent, c[1].textContent, c[2].textContent.replace(/\s*\n\s*/g, ' ').trim(), c[3].textContent, c[4].textContent].map(function (s) { return s.trim(); }).join('\t').replace(/\t+$/, ''));
+        if (tr.classList.contains('grp')) { lines.push(''); lines.push(clean(tr.textContent)); return; }
+        var c = tr.children, no = clean(c[0].textContent), code = clean(c[1].textContent), name = clean(c[2].textContent), ord = clean(c[3].textContent), wz = clean(c[4].textContent);
+        if (tab) { lines.push([no, code, name, ord, wz].join('\t')); return; }
+        var st = tr.querySelector('.st'), k = st ? st.className.replace('st', '').trim() : 'missing';
+        var head = (mark[k] || '') + ' ' + (no ? no + '. ' : '') + code;
+        var rest = [name, ord ? 'zam. ' + ord : '', wz ? 'WZ: ' + wz : ''].filter(Boolean).join(' · ');
+        lines.push(head + (rest ? ' – ' + rest : ''));
       });
       return lines.join('\n');
     }
-    function allText() {
+    function allText(tab) {
       var parts = [document.getElementById('metaText').textContent.trim()];
-      document.querySelectorAll('.sec').forEach(function (s) { parts.push(sectionText(s)); });
+      document.querySelectorAll('.sec').forEach(function (s) { parts.push(sectionText(s, tab)); });
       return parts.join('\n\n');
     }
     function flash(btn, label) { var o = btn.getAttribute('data-l') || btn.textContent; btn.setAttribute('data-l', o); btn.textContent = label; btn.classList.add('ok'); setTimeout(function () { btn.textContent = o; btn.classList.remove('ok'); }, 1500); }
     function go(btn, text, html, msg) {
       copyData(text, html).then(function () { flash(btn, 'Skopiowano ✓'); toast(msg); }, function () { toast('Nie udało się skopiować – zaznacz tekst ręcznie'); });
     }
-    document.getElementById('copyAll').addEventListener('click', function () {
-      go(this, allText(), document.getElementById('report').innerHTML, 'Skopiowano cały raport');
-    });
+    document.getElementById('copyAll').addEventListener('click', function () { go(this, allText(false), null, 'Skopiowano cały raport'); });
+    document.getElementById('copyTab').addEventListener('click', function () { go(this, allText(true), null, 'Skopiowano (tabulatory – wklej do Excela)'); });
     document.querySelectorAll('.copySec').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var sec = b.closest('.sec');
-        go(b, sectionText(sec), sec.outerHTML, 'Skopiowano sekcję');
-      });
+      b.addEventListener('click', function () { go(b, sectionText(b.closest('.sec'), false), null, 'Skopiowano sekcję'); });
     });
   } + ')();';
 
@@ -157,6 +161,7 @@
       '<meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>Raport odbioru ' + esc(order) + '</title><style>' + CSS + '</style></head><body>' +
       '<div class="toolbar"><button id="copyAll" type="button">Kopiuj całość</button>' +
+      '<button id="copyTab" type="button" class="small">Dla Excela</button>' +
       '<span class="hint">Możesz też zaznaczyć dowolny fragment tekstu i skopiować go zwykłym sposobem.</span></div>' +
       '<div class="page" id="report">' +
       '<div class="head"><h1>RAPORT ODBIORU Z MAGAZYNU</h1><p>WYSZUKIWAJKA · sprawdzenie dostawy do produkcji</p></div>' +
