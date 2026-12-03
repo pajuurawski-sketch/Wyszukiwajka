@@ -148,3 +148,17 @@ button.guess { display: block; width: 100%; margin: -6px 0 12px; padding: 11px; 
 .qtybox { cursor: pointer; }
 .qtyval { min-width: 56px; padding: 8px 6px; font-size: 20px; font-weight: 800; border: 2px dashed #c3cee2; border-radius: 12px; background: #fff; color: #667085; }
 .qtybox.has .qtyval { border-style: solid; border-color: #0b8a2a; color: #0b8a2a; }
+
+/* Podgląd skanowania z ograniczonym polem OCR */
+.crop-body { align-self: center; border-radius: 22px; }
+.crop-preview { width: 100%; background: #071b31; border-radius: 14px; display:flex; align-items:center; justify-content:center; margin-bottom:10px; }
+.crop-media { position: relative; width: 100%; aspect-ratio: 3 / 4; overflow: hidden; touch-action: none; line-height: 0; }
+.crop-media img, .crop-media video { position:absolute; inset:0; width:100%; height:100%; display:block; object-fit:fill; user-select:none; -webkit-user-drag:none; }
+.crop-frame { position:absolute; left:20%; width:60%; top:43%; height:14%; border:3px solid #65ff00; border-radius:8px; box-shadow:0 0 0 9999px rgba(0,0,0,.48); pointer-events:none; display:flex; align-items:flex-start; justify-content:center; }
+.crop-frame span { background:#65ff00; color:#061e3d; font-size:10px; font-weight:900; padding:3px 8px; border-radius:0 0 6px 6px; letter-spacing:.5px; }
+#manualSheet { z-index:36; }
+#manualSheet input { display:block; width:100%; margin-top:5px; font-size:20px; padding:13px; border:2px solid #d1d9ed; border-radius:12px; }
+#qInput { appearance:textfield; }
+#qInput::-webkit-inner-spin-button,#qInput::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
+
+.sizebtn { margin-bottom: 8px; }

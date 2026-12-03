@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#061e3d">
-<title>WYSZUKIWAJKA</title>
+<title>WYSZUKIWAJKA 2.2</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -34,6 +34,7 @@
       <button class="action import" id="btnImport">📄 IMPORTUJ<small>Excel, Word, PDF, TXT, CSV</small></button>
     </div>
     <button class="linkbtn" id="btnGallery">lub wybierz zdjęcie z galerii</button>
+    <button class="secondary" id="btnManual">＋ Dodaj indeks ręcznie</button>
 
     <div id="emptyState" class="card hidden">
       <h3>Nie masz jeszcze listy</h3>
@@ -63,7 +64,7 @@
         <div class="bar"><div class="bar-fill" id="barFill"></div></div>
         <p id="percent">0%</p>
       </div>
-      <button class="primary report" id="btnReport">📄 ZAKOŃCZ I ZRÓB RAPORT PDF<small>zaznaczone / do zrobienia (czego brakuje)</small></button>
+      <button class="primary report" id="btnReport">📄 ZAKOŃCZ I ZRÓB RAPORT WORD<small>zaznaczone / do zrobienia (czego brakuje)</small></button>
     </div>
   </section>
 
@@ -93,6 +94,14 @@
         </select>
       </label>
       <label class="setrow">
+        <span>Rozmiar ramki skanowania<small>Mała ramka = mniej przypadkowych napisów.</small></span>
+        <select id="setFrame">
+          <option value="s">Mała</option>
+          <option value="m">Średnia</option>
+          <option value="l">Duża</option>
+        </select>
+      </label>
+      <label class="setrow">
         <span>Szukaj we wszystkich listach<small>Domyślnie tylko w aktywnej.</small></span>
         <input type="checkbox" id="setScope">
       </label>
@@ -107,7 +116,7 @@
       <button class="secondary" id="btnClearHist">Usuń historię</button>
       <button class="danger" id="btnWipe">Usuń wszystkie dane aplikacji</button>
     </div>
-    <p class="muted center">WYSZUKIWAJKA 2.1 · dane są zapisywane tylko na tym telefonie</p>
+    <p class="muted center">WYSZUKIWAJKA 2.2 · dane są zapisywane tylko na tym telefonie</p>
   </section>
 
 </main>
@@ -123,6 +132,41 @@
 <input type="file" id="fileInput">
 <input type="file" id="photoCam" accept="image/*" capture="environment">
 <input type="file" id="photoGal" accept="image/*">
+
+<!-- Kamera na żywo z ramką ograniczającą pole skanowania -->
+<div id="cameraSheet" class="sheet hidden">
+  <div class="sheet-body crop-body">
+    <div class="sheet-head"><b>Skanuj indeks</b><button id="cameraCancel" aria-label="Zamknij">✕</button></div>
+    <p class="muted">Ustaw indeks w zielonej ramce. Dotknij podglądu, aby przesunąć ramkę. Napisy poza ramką nie będą odczytywane.</p>
+    <div class="crop-preview"><div class="crop-media" id="cameraMedia"><video id="cameraVideo" autoplay playsinline muted></video><div class="crop-frame"><span>SKANUJ TEN OBSZAR</span></div></div></div>
+    <button class="secondary sizebtn" type="button">Rozmiar ramki</button>
+    <button class="primary" id="cameraCapture">Zrób zdjęcie i rozpoznaj indeks</button>
+  </div>
+</div>
+
+<!-- Podgląd skanu: OCR czyta tylko prostokątny obszar w środku kadru -->
+<div id="cropSheet" class="sheet hidden">
+  <div class="sheet-body crop-body">
+    <div class="sheet-head"><b>Ustaw indeks w ramce</b><button id="cropCancel" aria-label="Anuluj">✕</button></div>
+    <p class="muted">Dotknij zdjęcia, aby przesunąć ramkę na indeks. Teksty poza ramką zostaną pominięte.</p>
+    <div class="crop-preview"><div class="crop-media" id="cropMedia"><img id="cropPreview" alt="Podgląd zdjęcia"><div class="crop-frame"><span>SKANUJ TEN OBSZAR</span></div></div></div>
+    <button class="secondary sizebtn" type="button">Rozmiar ramki</button>
+    <button class="primary" id="cropConfirm">Skanuj zaznaczony obszar</button>
+  </div>
+</div>
+
+<!-- ręczne dodawanie indeksu -->
+<div id="manualSheet" class="sheet hidden">
+  <div class="sheet-body">
+    <div class="sheet-head"><b>Dodaj indeks ręcznie</b><button id="manualCancelTop" aria-label="Zamknij">✕</button></div>
+    <label class="field">Indeks<input id="manualCode" type="text" autocomplete="off" placeholder="Wpisz indeks"></label>
+    <label class="field">Nazwa (opcjonalnie)<input id="manualName" type="text" autocomplete="off" placeholder="Nazwa lub opis"></label>
+    <label class="field">Ilość z WZ<input id="manualQty" type="number" step="any" inputmode="decimal" placeholder="Ilość"></label>
+    <p id="manualErr" class="err"></p>
+    <button class="primary" id="manualSave">Dodaj i zaznacz</button>
+    <button class="secondary" id="manualCancel">Anuluj</button>
+  </div>
+</div>
 
 <!-- wynik skanowania -->
 <div id="sheet" class="sheet hidden">
@@ -151,7 +195,7 @@
     <div class="sheet-head"><b id="qTitle"></b></div>
     <p id="qName" class="qname"></p>
     <p id="qOrd" class="muted"></p>
-    <label class="field">Ilość z dokumentu WZ<input id="qInput" type="text" inputmode="decimal" autocomplete="off"></label>
+    <label class="field">Ilość z dokumentu WZ<input id="qInput" type="number" step="any" inputmode="decimal" autocomplete="off"></label>
     <p id="qErr" class="err"></p>
     <button class="primary" id="qOk">Zatwierdź</button>
     <button class="secondary" id="qCancel">Anuluj</button>
@@ -159,16 +203,16 @@
   </div>
 </div>
 
-<!-- raport PDF -->
+<!-- raport Word -->
 <div id="rsheet" class="sheet hidden">
   <div class="sheet-body">
-    <div class="sheet-head"><b>Raport PDF</b></div>
+    <div class="sheet-head"><b>Raport Word</b></div>
     <div id="repSummary" class="sums"></div>
     <p id="repNote" class="muted"></p>
     <label class="field">Zlecenie<input id="repOrder" type="text" autocomplete="off"></label>
     <label class="field">Nr WZ (opcjonalnie)<input id="repWz" type="text" autocomplete="off"></label>
     <label class="field">Sprawdził (opcjonalnie)<input id="repBy" type="text" autocomplete="off"></label>
-    <button class="primary" id="repMake">Utwórz PDF i udostępnij</button>
+    <button class="primary" id="repMake">Utwórz raport Word (.doc)</button>
     <button class="secondary" id="repCancel">Anuluj</button>
   </div>
 </div>

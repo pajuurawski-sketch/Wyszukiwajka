@@ -25,7 +25,7 @@
 
   /* ================= DANE ================= */
   var KEY = 'wyszukiwajka_v2';
-  var DEFAULTS = { ocr: 'eng', scopeAll: false, sortDone: false, by: '' };
+  var DEFAULTS = { ocr: 'eng', scopeAll: false, sortDone: false, by: '', frame: 's' };
   var S = load();
 
   function load() {
@@ -176,7 +176,7 @@
     $('#qErr').textContent = '';
     $('#qUndo').classList.toggle('hidden', !it.done);
     $('#qsheet').classList.remove('hidden');
-    setTimeout(function () { inp.focus(); inp.select(); }, 60);
+    setTimeout(function () { inp.focus(); inp.select(); try { inp.click(); } catch (e) {} }, 120);
   }
   function closeQty() { $('#qsheet').classList.add('hidden'); qCur = null; }
   function confirmQty() {
@@ -260,7 +260,7 @@
             var n = prompt('Nowa nazwa listy:', l.name);
             if (n && n.trim()) { l.name = n.trim(); save(); renderAll(); }
           } }),
-          el('button', { class: 'blue', text: '📄 Raport PDF', onclick: function () { openReport(l); } }),
+          el('button', { class: 'blue', text: '📄 Raport Word', onclick: function () { openReport(l); } }),
           el('button', { text: 'Kopiuj', onclick: function () { copyList(l); } }),
           el('button', { class: 'red', text: 'Usuń', onclick: function () {
             if (!confirm('Usunąć listę „' + l.name + '”?')) return;
@@ -309,6 +309,7 @@
   /* ================= USTAWIENIA ================= */
   function renderSettings() {
     $('#setOcr').value = S.settings.ocr;
+    $('#setFrame').value = S.settings.frame || 's';
     $('#setScope').checked = !!S.settings.scopeAll;
     $('#setSort').checked = !!S.settings.sortDone;
   }
@@ -397,6 +398,7 @@
       var worker = await getWorker(S.settings.ocr, function (m) {
         if (m.status) $('#busyText').textContent = 'OCR: ' + statusPl(m.status) + (m.progress ? ' ' + Math.round(m.progress * 100) + '%' : '');
       });
+      try { await worker.setParameters({ tessedit_pageseg_mode: '3' }); } catch (e) { }
       lines = [];
       var n = Math.min(pdf.numPages, 30);
       for (var i = 1; i <= n; i++) {
@@ -514,11 +516,14 @@
       });
     }
     var bw = bmp.width || bmp.naturalWidth, bh = bmp.height || bmp.naturalHeight;
-    var sc = Math.min(1, 2000 / Math.max(bw, bh));
-    var w = Math.round(bw * sc), h = Math.round(bh * sc);
+    var mx = Math.max(bw, bh);
+    var sc = mx < 1200 ? Math.min(3, 1200 / mx) : Math.min(1, 2000 / mx); // małe wycinki powiększamy
+    var iw = Math.round(bw * sc), ih = Math.round(bh * sc), pad = 24;
+    var w = iw + pad * 2, h = ih + pad * 2;
     var c = document.createElement('canvas'); c.width = w; c.height = h;
     var ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(bmp, 0, 0, w, h);
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); // biały margines poprawia odczyt przy ciasnym kadrze
+    ctx.drawImage(bmp, pad, pad, iw, ih);
     var img = ctx.getImageData(0, 0, w, h), d = img.data, hist = new Uint32Array(256), i;
     for (i = 0; i < d.length; i += 4) {
       var g = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) | 0;
@@ -546,7 +551,123 @@
     $('#ocrBar').style.width = Math.round((p || 0) * 100) + '%';
   }
 
-  var ocrRun = 0;
+  var ocrRun = 0, cropSourceUrl = null, cropSourceFile = null, cameraStream = null;
+
+  /* --- ramka skanowania: rozmiar z ustawień, położenie = dotknięcie podglądu --- */
+  var FRAME = { s: [0.60, 0.14], m: [0.75, 0.22], l: [0.88, 0.34] };
+  var FRAME_NAME = { s: 'mała', m: 'średnia', l: 'duża' };
+  var frameCtr = { x: 0.5, y: 0.5 };
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function frameRect() {
+    var sz = FRAME[S.settings.frame] || FRAME.s;
+    return { w: sz[0], h: sz[1], x: clamp(frameCtr.x - sz[0] / 2, 0, 1 - sz[0]), y: clamp(frameCtr.y - sz[1] / 2, 0, 1 - sz[1]) };
+  }
+  function drawFrames() {
+    var r = frameRect();
+    $$('.crop-frame').forEach(function (f) {
+      f.style.left = (r.x * 100) + '%'; f.style.top = (r.y * 100) + '%';
+      f.style.width = (r.w * 100) + '%'; f.style.height = (r.h * 100) + '%';
+    });
+    $$('.sizebtn').forEach(function (b) { b.textContent = 'Rozmiar ramki: ' + FRAME_NAME[S.settings.frame || 's'] + ' (zmień)'; });
+  }
+  // dopasowuje obszar podglądu dokładnie do proporcji obrazu – dzięki temu ramka pokrywa się z wycinanym fragmentem
+  function fitMedia(media, nw, nh) {
+    var host = media.parentNode;
+    var maxW = host.clientWidth || 320, maxH = Math.round(window.innerHeight * 0.5);
+    var s = Math.min(maxW / nw, maxH / nh);
+    media.style.width = Math.round(nw * s) + 'px';
+    media.style.height = Math.round(nh * s) + 'px';
+    media.style.aspectRatio = 'auto';
+  }
+  function bindFramePicker(media) {
+    var move = function (e) {
+      var b = media.getBoundingClientRect();
+      frameCtr.x = clamp((e.clientX - b.left) / b.width, 0, 1);
+      frameCtr.y = clamp((e.clientY - b.top) / b.height, 0, 1);
+      drawFrames();
+    };
+    var down = false;
+    media.addEventListener('pointerdown', function (e) { down = true; try { media.setPointerCapture(e.pointerId); } catch (x) { } move(e); });
+    media.addEventListener('pointermove', function (e) { if (down) move(e); });
+    media.addEventListener('pointerup', function () { down = false; });
+    media.addEventListener('pointercancel', function () { down = false; });
+  }
+  bindFramePicker($('#cameraMedia'));
+  bindFramePicker($('#cropMedia'));
+  $$('.sizebtn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var order = ['s', 'm', 'l'];
+      S.settings.frame = order[(order.indexOf(S.settings.frame || 's') + 1) % 3];
+      save(); drawFrames(); renderSettings();
+    });
+  });
+
+  function cropFrom(src, sw, sh) {
+    var r = frameRect();
+    var sx = Math.round(sw * r.x), sy = Math.round(sh * r.y), cw = Math.round(sw * r.w), ch = Math.round(sh * r.h);
+    var c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    c.getContext('2d').drawImage(src, sx, sy, cw, ch, 0, 0, cw, ch);
+    return new Promise(function (resolve) { c.toBlob(resolve, 'image/jpeg', 0.95); });
+  }
+
+  function stopCamera() {
+    if (cameraStream) cameraStream.getTracks().forEach(function (t) { t.stop(); });
+    cameraStream = null; $('#cameraVideo').srcObject = null;
+    $('#cameraSheet').classList.add('hidden');
+  }
+  async function startCamera() {
+    if (!activeList()) { toast('Najpierw zaimportuj listę.'); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      $('#photoCam').value = ''; $('#photoCam').click(); return;
+    }
+    try {
+      cameraStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      var video = $('#cameraVideo'); video.srcObject = cameraStream;
+      frameCtr = { x: 0.5, y: 0.5 };
+      $('#cameraSheet').classList.remove('hidden');
+      drawFrames();
+      await video.play();
+      if (!video.videoWidth) await new Promise(function (res) { video.onloadedmetadata = res; setTimeout(res, 1500); });
+      if (video.videoWidth && video.videoHeight) fitMedia($('#cameraMedia'), video.videoWidth, video.videoHeight);
+    } catch (e) {
+      stopCamera();
+      toast('Nie można uruchomić podglądu aparatu. Otwieram standardowy aparat.');
+      $('#photoCam').value = ''; $('#photoCam').click();
+    }
+  }
+  async function captureCamera() {
+    var video = $('#cameraVideo');
+    if (!cameraStream || !video.videoWidth) { toast('Aparat jeszcze się uruchamia.'); return; }
+    var blob = await cropFrom(video, video.videoWidth, video.videoHeight);
+    stopCamera();
+    if (blob) await scanImage(blob); else toast('Nie udało się wykonać zdjęcia.');
+  }
+  function openCrop(file) {
+    cropSourceFile = file;
+    if (cropSourceUrl) URL.revokeObjectURL(cropSourceUrl);
+    cropSourceUrl = URL.createObjectURL(file);
+    var img = $('#cropPreview');
+    frameCtr = { x: 0.5, y: 0.5 };
+    img.onload = function () { fitMedia($('#cropMedia'), img.naturalWidth, img.naturalHeight); };
+    $('#cropSheet').classList.remove('hidden');
+    drawFrames();
+    img.src = cropSourceUrl;
+  }
+  function cancelCrop() {
+    $('#cropSheet').classList.add('hidden');
+    if (cropSourceUrl) URL.revokeObjectURL(cropSourceUrl);
+    cropSourceUrl = null; cropSourceFile = null;
+  }
+  async function confirmCrop() {
+    if (!cropSourceFile) return;
+    var img = $('#cropPreview');
+    if (!img.complete || !img.naturalWidth) { toast('Nie udało się odczytać zdjęcia.'); return; }
+    var blob = await cropFrom(img, img.naturalWidth, img.naturalHeight);
+    if (!blob) { toast('Nie udało się przyciąć zdjęcia.'); return; }
+    cancelCrop();
+    await scanImage(blob);
+  }
   async function scanImage(file) {
     if (!activeList()) { toast('Najpierw zaimportuj listę.'); return; }
     var run = ++ocrRun;
@@ -561,6 +682,7 @@
         if (m.status) setOcrProgress('OCR: ' + statusPl(m.status) + (m.progress ? ' ' + Math.round(m.progress * 100) + '%' : ''), m.progress || 0.05);
       });
       if (run !== ocrRun) return;
+      try { await wk.setParameters({ tessedit_pageseg_mode: '6' }); } catch (e) { }
       setOcrProgress('OCR: rozpoznaję tekst…', 0.1);
       var r = await withTimeout(wk.recognize(canvas), 120000, 'Rozpoznawanie trwa zbyt długo. Zrób ostrzejsze zdjęcie z bliska.');
       if (run !== ocrRun) return;
@@ -625,87 +747,93 @@
     }
   }
 
-  /* ================= RAPORT PDF ================= */
+  /* ================= RAPORT WORD ================= */
   var repList = null;
-
   function openReport(l) {
     if (!l) { toast('Brak aktywnej listy.'); return; }
-    repList = l;
-    l.meta = l.meta || {};
+    repList = l; l.meta = l.meta || {};
     $('#repOrder').value = l.meta.order || l.name;
     $('#repWz').value = l.meta.wz || '';
     $('#repBy').value = l.meta.by || S.settings.by || '';
     var r = Core.buildReport(l.items);
     $('#repSummary').textContent = '';
-    $('#repSummary').append(
-      el('div', { class: 'sum ok' }, el('b', { text: String(r.checked) }), 'zaznaczone'),
-      el('div', { class: 'sum bad' }, el('b', { text: String(r.missing.length) }), 'do zrobienia'),
-      el('div', { class: 'sum warn' }, el('b', { text: String(r.partial.length) }), 'niepełne ilości'));
-    $('#repNote').textContent = r.missing.length
-      ? 'Pozycje niezaznaczone trafią do raportu jako „DO ZROBIENIA – NIE DOJECHAŁO”.'
-      : 'Wszystko zaznaczone – raport pokaże komplet.';
+    $('#repSummary').append(el('div', { class: 'sum ok' }, el('b', { text: String(r.checked) }), 'zaznaczone'), el('div', { class: 'sum bad' }, el('b', { text: String(r.missing.length) }), 'do zrobienia'), el('div', { class: 'sum warn' }, el('b', { text: String(r.partial.length) }), 'niepełne ilości'));
+    $('#repNote').textContent = r.missing.length ? 'Pozycje niezaznaczone trafią do raportu jako DO ZROBIENIA – NIE DOJECHAŁO.' : 'Wszystko zaznaczone – raport pokaże komplet.';
     $('#rsheet').classList.remove('hidden');
   }
-
-  function bytesToB64(bytes) {
-    var s = '';
-    for (var i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
-    return btoa(s);
+  function escHtml(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]); }); }
+  function reportWordHtml(data) {
+    var r = Core.buildReport(data.items), date = data.date.toLocaleString('pl-PL');
+    var rows = '';
+    function section(title, items, state) {
+      if (!items.length) return;
+      rows += '<tr><td colspan="5" style="background:#dce6f1;font-weight:bold">' + title + '</td></tr>';
+      items.forEach(function (it) { rows += '<tr><td>' + escHtml(it.no || '') + '</td><td>' + escHtml(it.code || '') + '</td><td>' + escHtml(it.name || '') + '</td><td>' + escHtml(it.qty == null ? '' : Core.fmtQty(it.qty)) + '</td><td>' + escHtml(it.qtyOrd == null ? '' : Core.fmtQty(it.qtyOrd)) + '</td></tr>'; });
+    }
+    section('DO ZROBIENIA – NIE DOJECHAŁO', r.missing, 'missing');
+    section('NIEPEŁNE ILOŚCI', r.partial, 'partial');
+    section('ZAZNACZONE / KOMPLETNE', r.ok, 'ok');
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Raport odbioru</title></head><body style="font-family:Arial,sans-serif;color:#14243a"><h1>RAPORT ODBIORU Z MAGAZYNU</h1>' +
+      '<p><b>Zlecenie:</b> ' + escHtml(data.order) + '<br><b>Nr WZ:</b> ' + escHtml(data.wz || '—') + '<br><b>Sprawdził:</b> ' + escHtml(data.by || '—') + '<br><b>Lista:</b> ' + escHtml(data.list) + '<br><b>Data:</b> ' + escHtml(date) + '</p>' +
+      '<p><b>Podsumowanie:</b> ' + r.checked + ' zaznaczone, ' + r.missing.length + ' braków, ' + r.partial.length + ' niepełnych ilości, razem ' + r.total + ' pozycji.</p>' +
+      '<table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;width:100%"><thead><tr style="background:#09294b;color:white"><th>Lp</th><th>Indeks</th><th>Nazwa</th><th>Ilość WZ</th><th>Ilość zamówiona</th></tr></thead><tbody>' + rows + '</tbody></table></body></html>';
   }
-
-  function nativePlugin(name) {
-    var C = window.Capacitor;
-    if (!C || !C.isNativePlatform || !C.isNativePlatform()) return null;
-    try { return (C.Plugins && C.Plugins[name]) || (C.registerPlugin ? C.registerPlugin(name) : null); } catch (e) { return null; }
-  }
-
-  async function deliverPdf(bytes, filename) {
+  async function deliverWord(html, filename) {
     var FS = nativePlugin('Filesystem'), SH = nativePlugin('Share');
     if (FS && SH) {
-      var w = await FS.writeFile({ path: filename, data: bytesToB64(bytes), directory: 'CACHE' });
-      await SH.share({ title: filename, text: 'Raport odbioru z magazynu', url: w.uri, dialogTitle: 'Zapisz lub wyślij raport' });
-      return;
+      var w = await FS.writeFile({ path: filename, data: html, directory: 'CACHE' });
+      await SH.share({ title: filename, text: 'Edytowalny raport Word', url: w.uri, dialogTitle: 'Zapisz lub wyślij raport Word' }); return;
     }
-    var blob = new Blob([bytes], { type: 'application/pdf' });
-    var file;
-    try { file = new File([blob], filename, { type: 'application/pdf' }); } catch (e) { }
-    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: filename }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
-    }
-    var a = el('a', { href: URL.createObjectURL(blob), download: filename });
-    document.body.append(a); a.click();
-    setTimeout(function () { a.remove(); }, 1500);
+    var blob = new Blob(['\ufeff', html], { type: 'application/msword;charset=utf-8' }), file;
+    try { file = new File([blob], filename, { type: 'application/msword' }); } catch (e) {}
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: filename }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    var a = el('a', { href: URL.createObjectURL(blob), download: filename }); document.body.append(a); a.click(); setTimeout(function () { a.remove(); }, 1500);
   }
-
   async function makeReport() {
     var l = repList; if (!l) return;
-    l.meta = { order: $('#repOrder').value.trim(), wz: $('#repWz').value.trim(), by: $('#repBy').value.trim() };
-    S.settings.by = l.meta.by;
-    save(true);
-    $('#rsheet').classList.add('hidden');
-    busy('Tworzę raport PDF…');
+    l.meta = { order: $('#repOrder').value.trim(), wz: $('#repWz').value.trim(), by: $('#repBy').value.trim() }; S.settings.by = l.meta.by; save(true);
+    $('#rsheet').classList.add('hidden'); busy('Tworzę edytowalny raport Word…');
     try {
-      await new Promise(function (r) { setTimeout(r, 30); }); // pozwól narysować okno „pracuję”
-      var now = new Date();
-      var out = Report.render({ order: l.meta.order, wz: l.meta.wz, by: l.meta.by, list: l.name, date: now, items: l.items, Core: Core });
-      var bytes = Report.toPdf(out.pages);
+      await new Promise(function (r) { setTimeout(r, 30); });
+      var now = new Date(), base = (l.meta.order || l.name).replace(/[^A-Za-z0-9ĄąĆćĘęŁłŃńÓóŚśŹźŻż_-]+/g, '_').slice(0, 40) || 'lista';
       var p = function (n) { return (n < 10 ? '0' : '') + n; };
-      var base = (l.meta.order || l.name).replace(/[^A-Za-z0-9ĄąĆćĘęŁłŃńÓóŚśŹźŻż_-]+/g, '_').slice(0, 40) || 'lista';
-      var fname = 'Raport_' + base + '_' + now.getFullYear() + p(now.getMonth() + 1) + p(now.getDate()) + '_' + p(now.getHours()) + p(now.getMinutes()) + '.pdf';
-      addHistory('report', fname);
-      save();
-      busyOff();
-      await deliverPdf(bytes, fname);
-      toast('Raport gotowy: ' + out.summary.missing.length + ' do zrobienia, ' + out.summary.checked + ' zaznaczone');
-    } catch (e) {
-      busyOff();
-      console.error(e);
-      alert('Nie udało się utworzyć raportu:\n' + (e && e.message ? e.message : e));
-    }
+      var fname = 'Raport_' + base + '_' + now.getFullYear() + p(now.getMonth() + 1) + p(now.getDate()) + '_' + p(now.getHours()) + p(now.getMinutes()) + '.doc';
+      var html = reportWordHtml({ order: l.meta.order, wz: l.meta.wz, by: l.meta.by, list: l.name, date: now, items: l.items });
+      addHistory('report', fname); save(); busyOff(); await deliverWord(html, fname);
+      var r = Core.buildReport(l.items); toast('Raport Word gotowy: ' + r.missing.length + ' braków, ' + r.checked + ' zaznaczonych');
+    } catch (e) { busyOff(); console.error(e); alert('Nie udało się utworzyć raportu Word:\n' + (e && e.message ? e.message : e)); }
+  }
+
+  /* ================= RĘCZNE DODAWANIE INDEKSU ================= */
+  function openManual() {
+    if (!activeList()) { toast('Najpierw zaimportuj listę.'); return; }
+    $('#manualCode').value = ''; $('#manualName').value = ''; $('#manualQty').value = ''; $('#manualErr').textContent = '';
+    $('#manualSheet').classList.remove('hidden');
+    setTimeout(function () { $('#manualCode').focus(); }, 100);
+  }
+  function saveManual() {
+    var l = activeList(); if (!l) return;
+    var code = $('#manualCode').value.trim(), name = $('#manualName').value.trim();
+    var qty = parseNum($('#manualQty').value);
+    if (!code) { $('#manualErr').textContent = 'Wpisz indeks.'; $('#manualCode').focus(); return; }
+    if (qty == null || qty <= 0) { $('#manualErr').textContent = 'Wpisz ilość większą od zera.'; $('#manualQty').focus(); return; }
+    var exists = l.items.find(function (it) { return String(it.code || '').toLowerCase() === code.toLowerCase(); });
+    if (exists) { $('#manualErr').textContent = 'Taki indeks już jest na liście. Wybierz go z wyników wyszukiwania.'; return; }
+    var it = Core.prepareItem({ code: code, name: name, qty: qty, done: true, doneAt: Date.now() });
+    l.items.push(it);
+    $('#manualSheet').classList.add('hidden');
+    $('#search').value = code; limit = 100; filter = 'all'; setFilterUI();
+    addHistory('manual', code); save(true); renderAll();
+    toast('Dodano ręcznie indeks ' + code + ' – ilość ' + Core.fmtQty(qty));
   }
 
   /* ================= ZDARZENIA ================= */
   $('#qOk').addEventListener('click', confirmQty);
+  $('#btnManual').addEventListener('click', openManual);
+  $('#manualSave').addEventListener('click', saveManual);
+  $('#manualCancel').addEventListener('click', function () { $('#manualSheet').classList.add('hidden'); });
+  $('#manualCancelTop').addEventListener('click', function () { $('#manualSheet').classList.add('hidden'); });
+  $('#manualQty').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); saveManual(); } });
   $('#qCancel').addEventListener('click', closeQty);
   $('#qUndo').addEventListener('click', undoQty);
   $('#qInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); confirmQty(); } });
@@ -737,11 +865,15 @@
     if (!activeList()) { toast('Najpierw zaimportuj listę.'); return; }
     var i = $(id); i.value = ''; i.click();
   }; }
-  $('#btnScan').addEventListener('click', pickPhoto('#photoCam'));
+  $('#btnScan').addEventListener('click', startCamera);
+  $('#cameraCancel').addEventListener('click', stopCamera);
+  $('#cameraCapture').addEventListener('click', captureCamera);
   $('#btnGallery').addEventListener('click', pickPhoto('#photoGal'));
-  $('#ocrAgain').addEventListener('click', function () { $('#photoCam').value = ''; $('#photoCam').click(); });
+  $('#ocrAgain').addEventListener('click', startCamera);
+  $('#cropCancel').addEventListener('click', cancelCrop);
+  $('#cropConfirm').addEventListener('click', confirmCrop);
   ['#photoCam', '#photoGal'].forEach(function (id) {
-    $(id).addEventListener('change', function (e) { var f = e.target.files[0]; if (f) scanImage(f); });
+    $(id).addEventListener('change', function (e) { var f = e.target.files[0]; if (f) openCrop(f); });
   });
   $('#sheetClose').addEventListener('click', function () {
     var running = $('#ocrResult').classList.contains('hidden');
@@ -762,6 +894,7 @@
   $$('nav button').forEach(function (b) { b.addEventListener('click', function () { showView(b.dataset.view); }); });
 
   $('#setOcr').addEventListener('change', function () { S.settings.ocr = this.value; save(); });
+  $('#setFrame').addEventListener('change', function () { S.settings.frame = this.value; save(); });
   $('#setScope').addEventListener('change', function () { S.settings.scopeAll = this.checked; save(); });
   $('#setSort').addEventListener('change', function () { S.settings.sortDone = this.checked; save(); });
   $('#btnResetMarks').addEventListener('click', function () {

@@ -1,8 +1,8 @@
 {
   "name": "wyszukiwajka",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
-  "description": "Wyszukiwarka numerow i indeksow z importem Excel/Word/PDF i OCR",
+  "description": "Wyszukiwarka indeksów z kadrowaniem OCR, ręcznym dodawaniem i raportem Word",
   "scripts": {
     "build": "node build.js",
     "test": "node test.js"
