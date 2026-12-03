@@ -260,7 +260,7 @@
             var n = prompt('Nowa nazwa listy:', l.name);
             if (n && n.trim()) { l.name = n.trim(); save(); renderAll(); }
           } }),
-          el('button', { class: 'blue', text: '📄 Raport Word', onclick: function () { openReport(l); } }),
+          el('button', { class: 'blue', text: '📄 Raport HTML', onclick: function () { openReport(l); } }),
           el('button', { text: 'Kopiuj', onclick: function () { copyList(l); } }),
           el('button', { class: 'red', text: 'Usuń', onclick: function () {
             if (!confirm('Usunąć listę „' + l.name + '”?')) return;
@@ -725,14 +725,10 @@
     if (!shown.length) box.append(el('div', { class: 'empty', text: 'Spróbuj poprawić tekst poniżej albo zrobić ostrzejsze zdjęcie z bliska.' }));
     shown.forEach(function (r) {
       box.append(rowEl(r.it, r.list, S.settings.scopeAll && S.lists.length > 1));
-      var g = r.score >= 70 ? Core.guessQty(text, r.it) : null;
-      if (g != null && (!r.it.done || r.it.qty !== g)) {
-        var label = r.it.done ? 'Na WZ: ' + Core.fmtQty(g) + ' → zapisz nową ilość (teraz ' + (r.it.qty != null ? Core.fmtQty(r.it.qty) : 'brak') + ')' : 'Na WZ: ' + Core.fmtQty(g) + ' → wpisz i zaznacz';
-        box.append(el('button', { class: 'guess', text: label, onclick: function () {
-          r.it.qty = g; r.it.done = true; r.it.doneAt = Date.now(); addHistory('mark', (r.it.code + ' ' + r.it.name).trim());
-          save(true); renderAll(); toast('Zapisano: ' + (r.it.code || r.it.name) + ' – ' + Core.fmtQty(g));
-        } }));
-      }
+      var g = r.score >= 70 && !r.it.done ? Core.guessQty(text, r.it) : null;
+      if (g != null) box.append(el('button', { class: 'guess', text: 'Na WZ: ' + Core.fmtQty(g) + ' → wpisz i zaznacz', onclick: function () {
+        r.it.qty = g; toggle(r.it, r.list, true);
+      } }));
     });
 
     var chips = $('#ocrChips');
@@ -751,7 +747,7 @@
     }
   }
 
-  /* ================= RAPORT WORD ================= */
+  /* ================= RAPORT HTML ================= */
   var repList = null;
   function openReport(l) {
     if (!l) { toast('Brak aktywnej listy.'); return; }
@@ -765,102 +761,35 @@
     $('#repNote').textContent = r.missing.length ? 'Pozycje niezaznaczone trafią do raportu jako DO ZROBIENIA – NIE DOJECHAŁO.' : 'Wszystko zaznaczone – raport pokaże komplet.';
     $('#rsheet').classList.remove('hidden');
   }
-  function escHtml(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]); }); }
-  function reportWordHtml(data) {
-    var r = Core.buildReport(data.items), date = data.date.toLocaleString('pl-PL');
-    var BASE = 'color:#000000;background-color:#ffffff;';
-    var TD = BASE + 'border:1px solid #000000;padding:5px 7px;vertical-align:top;font-family:Arial,sans-serif;font-size:11pt;';
-    var rows = '';
-    function cell(v, extra, attr) { return '<td ' + (attr || '') + ' bgcolor="#ffffff" style="' + TD + (extra || '') + '"><font color="#000000">' + v + '</font></td>'; }
-    function section(title, items, bold) {
-      if (!items.length) return;
-      rows += '<tr><td colspan="5" bgcolor="#d9d9d9" style="color:#000000;background-color:#d9d9d9;border:1px solid #000000;padding:6px 7px;font-family:Arial,sans-serif;font-size:12pt;font-weight:bold"><font color="#000000">' + title + ' (' + items.length + ')</font></td></tr>';
-      items.forEach(function (it) {
-        rows += '<tr>' + cell(escHtml(it.no || ''), 'width:6%;text-align:center;') +
-          cell(escHtml(it.code || ''), 'width:22%;white-space:nowrap;font-family:Consolas,\'Courier New\',monospace;font-size:12pt;font-weight:bold;') +
-          cell(escHtml(it.name || ''), 'width:44%;' + (bold ? 'font-weight:bold;' : '')) +
-          cell(escHtml(it.qty == null ? '' : Core.fmtQty(it.qty)), 'width:14%;text-align:center;font-weight:bold;') +
-          cell(escHtml(it.qtyOrd == null ? '' : Core.fmtQty(it.qtyOrd) + (it.unit ? ' ' + it.unit : '')), 'width:14%;text-align:center;') + '</tr>';
-      });
-    }
-    section('DO ZROBIENIA – NIE DOJECHAŁO', r.missing, true);
-    section('NIEPEŁNE ILOŚCI', r.partial, false);
-    section('ZAZNACZONE / KOMPLETNE', r.ok, false);
-
-    // indeksy jako zwykły tekst, jeden pod drugim – łatwo zaznaczyć i skopiować
-    function copyBlock(title, items) {
-      var codes = items.filter(function (it) { return it.code; });
-      if (!codes.length) return '';
-      return '<h3 style="color:#000000;font-family:Arial,sans-serif;margin:18px 0 6px">' + title + '</h3>' +
-        codes.map(function (it) { return '<p style="margin:0;color:#000000;font-family:Consolas,\'Courier New\',monospace;font-size:13pt">' + escHtml(it.code) + '</p>'; }).join('');
-    }
-    var copy = copyBlock('Indeksy do skopiowania – DO ZROBIENIA', r.missing) + copyBlock('Indeksy do skopiowania – NIEPEŁNE ILOŚCI', r.partial);
-
-    var P = 'color:#000000;font-family:Arial,sans-serif;font-size:11pt;margin:2px 0;';
-    return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light"><title>Raport odbioru</title>' +
-      '<style>:root{color-scheme:light only}html,body{background:#ffffff!important;color:#000000!important}*{color:#000000}</style></head>' +
-      '<body bgcolor="#ffffff" text="#000000" style="' + BASE + 'font-family:Arial,sans-serif;margin:14px"><font color="#000000">' +
-      '<h1 style="color:#000000;font-family:Arial,sans-serif;font-size:20pt;margin:0 0 10px">RAPORT ODBIORU Z MAGAZYNU</h1>' +
-      '<p style="' + P + '"><b>Zlecenie:</b> ' + escHtml(data.order) + '</p>' +
-      '<p style="' + P + '"><b>Nr WZ:</b> ' + escHtml(data.wz || '—') + '</p>' +
-      '<p style="' + P + '"><b>Sprawdził:</b> ' + escHtml(data.by || '—') + '</p>' +
-      '<p style="' + P + '"><b>Lista:</b> ' + escHtml(data.list) + '</p>' +
-      '<p style="' + P + '"><b>Data:</b> ' + escHtml(date) + '</p>' +
-      '<p style="' + P + 'margin:10px 0"><b>Podsumowanie:</b> ' + r.checked + ' zaznaczone, ' + r.missing.length + ' braków, ' + r.partial.length + ' niepełnych ilości, razem ' + r.total + ' pozycji.</p>' +
-      '<table border="1" cellspacing="0" cellpadding="6" bgcolor="#ffffff" style="border-collapse:collapse;width:100%;background-color:#ffffff;color:#000000;border:1px solid #000000">' +
-      '<thead><tr>' + ['Lp', 'Indeks', 'Nazwa', 'Ilość WZ', 'Ilość zamówiona'].map(function (h) {
-        return '<th bgcolor="#bfbfbf" style="color:#000000;background-color:#bfbfbf;border:1px solid #000000;padding:6px 7px;font-family:Arial,sans-serif;font-size:11pt"><font color="#000000">' + h + '</font></th>'; }).join('') +
-      '</tr></thead><tbody>' + rows + '</tbody></table>' + copy + '</font></body></html>';
-  }
-  /* Wtyczki Capacitora (Filesystem / Share) – dostępne tylko w zainstalowanej aplikacji (APK) */
   function nativePlugin(name) {
-    try {
-      var C = window.Capacitor;
-      if (!C || !C.Plugins) return null;
-      if (C.isNativePlatform && !C.isNativePlatform()) return null;
-      return C.Plugins[name] || null;
-    } catch (e) { return null; }
+    var C = window.Capacitor;
+    if (!C || !(C.isNativePlatform ? C.isNativePlatform() : C.platform && C.platform !== 'web')) return null;
+    return (C.Plugins && C.Plugins[name]) || null;
   }
-  function browserDownload(blob, filename) {
-    var a = el('a', { href: URL.createObjectURL(blob), download: filename });
-    document.body.append(a); a.click(); setTimeout(function () { a.remove(); }, 1500);
-  }
-  async function deliverWord(html, filename) {
+  async function deliverReport(html, filename) {
     var FS = nativePlugin('Filesystem'), SH = nativePlugin('Share');
-    if (FS) {
-      try {
-        // encoding: 'utf8' jest konieczne – bez niego wtyczka traktuje tekst jako base64 i plik wychodzi uszkodzony
-        var w = await FS.writeFile({ path: filename, data: '\ufeff' + html, directory: 'CACHE', encoding: 'utf8' });
-        if (SH) {
-          await SH.share({ title: filename, text: 'Edytowalny raport Word', url: w.uri, dialogTitle: 'Zapisz lub wyślij raport Word' });
-          return;
-        }
-        // brak Share: zapisz na stałe w Dokumentach
-        var d = await FS.writeFile({ path: filename, data: '\ufeff' + html, directory: 'DOCUMENTS', encoding: 'utf8', recursive: true });
-        toast('Zapisano w Dokumentach: ' + filename); return;
-      } catch (e) {
-        if (e && /cancel|dismiss/i.test(String(e.message || e))) return; // użytkownik zamknął okno udostępniania
-        console.error(e);
-      }
+    if (FS && SH) {
+      var w = await FS.writeFile({ path: filename, data: html, directory: 'CACHE', encoding: 'utf8' });
+      await SH.share({ title: filename, text: 'Raport odbioru (HTML)', url: w.uri, dialogTitle: 'Zapisz lub wyślij raport HTML' }); return;
     }
-    var blob = new Blob(['\ufeff', html], { type: 'application/msword;charset=utf-8' }), file;
-    try { file = new File([blob], filename, { type: 'application/msword' }); } catch (e) {}
+    var blob = new Blob([html], { type: 'text/html;charset=utf-8' }), file;
+    try { file = new File([blob], filename, { type: 'text/html' }); } catch (e) {}
     if (file && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: filename }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
-    browserDownload(blob, filename);
+    var a = el('a', { href: URL.createObjectURL(blob), download: filename }); document.body.append(a); a.click(); setTimeout(function () { a.remove(); }, 1500);
   }
   async function makeReport() {
     var l = repList; if (!l) return;
     l.meta = { order: $('#repOrder').value.trim(), wz: $('#repWz').value.trim(), by: $('#repBy').value.trim() }; S.settings.by = l.meta.by; save(true);
-    $('#rsheet').classList.add('hidden'); busy('Tworzę edytowalny raport Word…');
+    $('#rsheet').classList.add('hidden'); busy('Tworzę raport HTML…');
     try {
       await new Promise(function (r) { setTimeout(r, 30); });
       var now = new Date(), base = (l.meta.order || l.name).replace(/[^A-Za-z0-9ĄąĆćĘęŁłŃńÓóŚśŹźŻż_-]+/g, '_').slice(0, 40) || 'lista';
       var p = function (n) { return (n < 10 ? '0' : '') + n; };
-      var fname = 'Raport_' + base + '_' + now.getFullYear() + p(now.getMonth() + 1) + p(now.getDate()) + '_' + p(now.getHours()) + p(now.getMinutes()) + '.doc';
-      var html = reportWordHtml({ order: l.meta.order, wz: l.meta.wz, by: l.meta.by, list: l.name, date: now, items: l.items });
-      addHistory('report', fname); save(); busyOff(); await deliverWord(html, fname);
-      var r = Core.buildReport(l.items); toast('Raport Word gotowy: ' + r.missing.length + ' braków, ' + r.checked + ' zaznaczonych');
-    } catch (e) { busyOff(); console.error(e); alert('Nie udało się utworzyć raportu Word:\n' + (e && e.message ? e.message : e)); }
+      var fname = 'Raport_' + base + '_' + now.getFullYear() + p(now.getMonth() + 1) + p(now.getDate()) + '_' + p(now.getHours()) + p(now.getMinutes()) + '.html';
+      var html = Report.html({ order: l.meta.order, wz: l.meta.wz, by: l.meta.by, list: l.name, date: now, items: l.items, Core: Core });
+      addHistory('report', fname); save(); busyOff(); await deliverReport(html, fname);
+      var r = Core.buildReport(l.items); toast('Raport HTML gotowy: ' + r.missing.length + ' braków, ' + r.checked + ' zaznaczonych');
+    } catch (e) { busyOff(); console.error(e); alert('Nie udało się utworzyć raportu:\n' + (e && e.message ? e.message : e)); }
   }
 
   /* ================= RĘCZNE DODAWANIE INDEKSU ================= */

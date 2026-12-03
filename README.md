@@ -6,7 +6,7 @@ Aplikacja Android do wyszukiwania indeksów i kontroli dostawy.
 - Skanowanie tylko w małej ramce: ramka dokładnie pokrywa się z odczytywanym obszarem, można ją przesunąć dotknięciem i zmienić jej rozmiar (Mała/Średnia/Duża).
 - Automatyczne wywołanie klawiatury numerycznej po wybraniu indeksu i otwarciu pola ilości.
 - Ręczne dodawanie indeksu spoza importowanej listy wraz z ilością WZ.
-- Raport odbioru zapisywany jako edytowalny dokument Word `.doc`.
+- Raport odbioru zapisywany jako plik `.html` (czytelny w każdej przeglądarce, tekst do zaznaczania, przyciski „Kopiuj całość” i „Kopiuj” przy każdej sekcji).
 - Build z luźnych plików w repozytorium – bez pakowania ZIP-a.
 
 ## Budowanie APK (GitHub Actions)

@@ -2,7 +2,7 @@
   "name": "wyszukiwajka",
   "version": "2.2.0",
   "private": true,
-  "description": "Wyszukiwarka indeksów z kadrowaniem OCR, ręcznym dodawaniem i raportem Word",
+  "description": "Wyszukiwarka indeksów z kadrowaniem OCR, ręcznym dodawaniem i raportem HTML",
   "scripts": {
     "build": "node build.js",
     "test": "node test.js"
