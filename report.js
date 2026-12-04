@@ -23,6 +23,7 @@
     '.toolbar .hint{flex:1 1 160px;font-size:11.5px;color:var(--grey)}',
     'button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:10px 16px;cursor:pointer;background:var(--navy);color:#fff}',
     'button.small{padding:6px 12px;font-size:13px;border-radius:8px;background:#fff;color:var(--navy);border:1px solid currentColor}',
+    'button[hidden]{display:none!important}',
     'button.ok{background:var(--green)!important;color:#fff!important;border-color:var(--green)!important}',
     '.head{background:#061e3d;color:#fff;border-radius:14px;padding:18px 20px;margin:14px 0}',
     '.head h1{margin:0;font-size:22px;letter-spacing:.3px}',
@@ -66,19 +67,24 @@
     '.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#111c2e;color:#fff;padding:10px 18px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}',
     '.toast.on{opacity:1}',
     '::selection{background:#ffe27a;color:#000}',
+    '.copybox{background:#fff;border-radius:14px;padding:10px 14px;margin:0 0 18px;box-shadow:0 1px 3px rgba(9,41,75,.08)}',
+    '.copybox summary{font-weight:700;color:var(--navy);padding:6px 0;cursor:pointer}',
+    '.copybox p{margin:4px 0 8px;font-size:12.5px;color:var(--grey)}',
+    '.copybox textarea{display:block;width:100%;min-height:150px;font:16px/1.45 ui-monospace,Menlo,Consolas,monospace;border:1px solid var(--line);border-radius:8px;padding:8px;color:var(--ink);background:#f8faff;white-space:pre;overflow:auto}',
     '.modal{position:fixed;inset:0;z-index:50;background:rgba(9,20,40,.6);display:flex;align-items:center;justify-content:center;padding:14px}',
     '.modal-box{background:#fff;border-radius:14px;padding:14px;width:100%;max-width:600px;max-height:90vh;display:flex;flex-direction:column;gap:10px}',
     '.modal-box p{margin:0;font-size:13px;color:var(--grey)}',
     '.modal-box textarea{flex:1;min-height:45vh;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;border:1px solid var(--line);border-radius:8px;padding:8px;color:var(--ink)}',
     '@media(max-width:560px){body{font-size:14px}.page{padding:10px 8px 40px}.head h1{font-size:18px}.stat b{font-size:22px}.stat span{font-size:9px}td,thead th{padding:6px 5px}td.lp{width:30px}.sec-head{padding:9px 10px}}',
-    '@media print{body{background:#fff}.toolbar,button,.toast{display:none!important}.page{max-width:none;padding:0}.sec{box-shadow:none;border:1px solid var(--line)}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}tr{break-inside:avoid}thead{display:table-header-group}}'
+    '@media print{body{background:#fff}.copybox,.toolbar,button,.toast{display:none!important}.page{max-width:none;padding:0}.sec{box-shadow:none;border:1px solid var(--line)}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}tr{break-inside:avoid}thead{display:table-header-group}}'
   ].join('\n');
 
   /* Skrypt wbudowany w raport. T = gotowe teksty do schowka (all, tab, secs[]) */
   var JS = '(' + function (T) {
     var toastEl = document.getElementById('toast'), tm, own = false;
     var hint = document.getElementById('hint');
-    if (hint) hint.textContent = 'Możesz też zaznaczyć dowolny fragment tekstu i skopiować go zwykłym sposobem.';
+    if (hint) hint.textContent = 'Możesz też skopiować tekst z pól „Tekst do skopiowania” poniżej.';
+    document.querySelectorAll('button[hidden]').forEach(function (b) { b.hidden = false; });
     function toast(t) { toastEl.textContent = t; toastEl.classList.add('on'); clearTimeout(tm); tm = setTimeout(function () { toastEl.classList.remove('on'); }, 2000); }
 
     /* okno awaryjne: tekst zaznaczony – wystarczy przytrzymać i wybrać „Kopiuj” */
@@ -196,6 +202,18 @@
     var i = info(data), parts = [i.metaText];
     sectionList(i.rep).forEach(function (x) { parts.push(sectionText(i.Core, x[1], x[2], tab)); });
     return parts.join('\n\n');
+  }
+
+  /* pola tekstowe – kopiowanie działa także bez JavaScript (zaznacz wszystko w polu → Kopiuj) */
+  function box(title, hintTxt, txt) {
+    var rows = Math.min(24, txt.split('\n').length + 1);
+    return '<details class=\"copybox\"><summary>' + esc(title) + '</summary><p>' + esc(hintTxt) + '</p>' +
+      '<textarea readonly rows=\"' + rows + '\" wrap=\"off\" spellcheck=\"false\">' + esc(txt) + '</textarea></details>';
+  }
+  function boxes(T, secs) {
+    return box('Tekst do skopiowania – cały raport', 'Dotknij pola, przytrzymaj → „Zaznacz wszystko” → „Kopiuj”. Każda pozycja w osobnej linii.', T.all) +
+      box('Tekst do skopiowania – dla Excela', 'Kolumny rozdzielone tabulatorem: po wklejeniu do Excela trafią do osobnych komórek.', T.tab) +
+      secs.map(function (x, n) { return box('Tekst do skopiowania – ' + x[1], 'Tylko ta sekcja.', T.secs[n]); }).join('');
   }
 
   /* data: { order, wz, by, list, date(Date), items, Core } → pełny dokument HTML (string) */
