@@ -884,18 +884,21 @@
       return;
     }
     if (id !== liveRun) return;
-    var video = $('#cameraVideo'), prevS = 0, maxS = 0, stable = 0, lastSig = null, lastSigAt = 0;
+    var video = $('#cameraVideo'), prevS = 0, maxS = 0, stable = 0, lastSig = null, lastSigAt = 0, waitSince = Date.now();
     var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
     liveStatus('Nakieruj ramkę na indeks – skan ruszy sam, gdy obraz będzie ostry.');
     while (id === liveRun && cameraStream) {
       if (!video.videoWidth || video.readyState < 2) { await sleep(120); continue; }
       var sm = cropSmall(video, 320), s = sharpness(sm);
-      maxS = Math.max(maxS * 0.985, s);
-      var steady = prevS > 0 && Math.abs(s - prevS) <= 0.25 * Math.max(s, prevS);
+      maxS = Math.max(maxS * 0.93, s);   // szybko „zapomina” stare piki ostrości
+      var steady = prevS > 0 && Math.abs(s - prevS) <= 0.5 * Math.max(s, prevS);
       prevS = s; stable = steady ? stable + 1 : 0;
-      if (!(s >= 8 && s >= 0.6 * maxS && stable >= 2)) { liveStatus('Ustawiam ostrość – trzymaj telefon nieruchomo…'); await sleep(110); continue; }
+      var okSharp = s >= 0.5 * maxS && stable >= 1;
+      // zabezpieczenie: jeśli warunek ostrości nie wyjdzie w 1,5 s, i tak robimy ujęcie (najostrzejsze z 3 klatek)
+      if (!okSharp && Date.now() - waitSince < 1500) { liveStatus('Ustawiam ostrość – trzymaj telefon nieruchomo…'); await sleep(100); continue; }
       var sig = signature(sm);
-      if (lastSig && Date.now() - lastSigAt < 2500 && sigDiff(sig, lastSig) < 8) { await sleep(200); continue; } // ta sama scena: nie mielimy w kółko
+      if (lastSig && Date.now() - lastSigAt < 2500 && sigDiff(sig, lastSig) < 8) { await sleep(200); continue; }
+      waitSince = Date.now(); // ta sama scena: nie mielimy w kółko
       autoBusy = true;
       var res = null;
       try {
