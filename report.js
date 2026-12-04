@@ -147,7 +147,7 @@
       var st = Core.itemState(it);
       var ord = it.qtyOrd != null ? Core.fmtQty(it.qtyOrd) + (it.unit ? ' ' + it.unit : '') : '';
       var wz = it.qty != null ? Core.fmtQty(it.qty) : '';
-      out += '<tr><td class="lp"><span class="st ' + st + '"></span>' + esc(it.no || '') + ' </td>' +
+      out += '<tr><td class="lp"><span class="st ' + st + '"></span>' + esc(it.no ? it.no + '.' : '') + ' </td>' +
         '<td class="code">' + esc(it.code || '—') + ' </td>' +
         '<td class="name">' + esc(it.name || '') + ' ' + (it.info ? '<small>' + esc(it.info) + ' </small>' : '') + '</td>' +
         '<td class="r qty">' + esc(ord) + ' </td><td class="r wz">' + esc(wz) + ' </td></tr>';
@@ -158,7 +158,7 @@
   function section(Core, cls, title, items, idx) {
     if (!items.length) return '';
     return '<section class="sec ' + cls + '"><div class="sec-head"><span class="t">' + esc(title) + '</span><span class="n">' + items.length +
-      '</span><button class="small copySec" data-i="' + idx + '" type="button">Kopiuj</button></div>' +
+      '</span><button hidden class="small copySec" data-i="' + idx + '" type="button">Kopiuj</button></div>' +
       '<table><thead><tr><th>Lp</th><th>Indeks</th><th>Nazwa</th><th class="r">Zam.</th><th class="r">WZ</th></tr></thead><tbody>' +
       rowsFor(Core, items, cls) + '</tbody></table></section>';
   }
@@ -181,8 +181,7 @@
       var ord = it.qtyOrd != null ? Core.fmtQty(it.qtyOrd) + (it.unit ? ' ' + it.unit : '') : '';
       var wz = it.qty != null ? Core.fmtQty(it.qty) : '';
       if (tab) { lines.push([it.no || '', it.code || '', name, ord, wz].join('\t')); return; }
-      var rest = [name.trim(), ord ? 'zam. ' + ord : '', wz ? 'WZ: ' + wz : ''].filter(Boolean).join(' · ');
-      lines.push(mark[Core.itemState(it)] + ' ' + (it.no ? it.no + '. ' : '') + (it.code || '—') + (rest ? ' – ' + rest : ''));
+      lines.push([it.no ? it.no + '.' : '', it.code || '—', name.trim(), ord, wz].filter(Boolean).join(' '));
     });
     return lines.join('\n');
   }
@@ -192,9 +191,9 @@
     var banner = complete ? 'KOMPLET – wszystko dojechało'
       : 'BRAKI: ' + rep.missing.length + (rep.missing.length === 1 ? ' pozycja nie dojechała' : ' poz. nie dojechało') +
         (rep.partial.length ? ' · niepełne ilości: ' + rep.partial.length : '');
-    var metaLines = [['Zlecenie', order], ['Lista', data.list || '—'], ['Nr WZ', data.wz || '—'], ['Sprawdził', data.by || '—'], ['Data', date]];
+    var metaLines = [['Zlecenie', order], ['Sprawdził', data.by || '—'], ['Data', date]];
     var metaText = 'RAPORT ODBIORU Z MAGAZYNU\n' + metaLines.map(function (m) { return m[0] + ': ' + m[1]; }).join('\n') + '\n' + banner +
-      '\nRazem: ' + rep.total + ' · Zaznaczone: ' + rep.checked + ' · Do zrobienia: ' + rep.missing.length + ' · Niepełne ilości: ' + rep.partial.length;
+      '\nRazem: ' + rep.total + ' · Zaznaczone: ' + rep.checked + ' · Do zrobienia: ' + rep.missing.length + (rep.partial.length ? ' · Niepełne ilości: ' + rep.partial.length : '');
     return { Core: Core, rep: rep, date: date, order: order, complete: complete, banner: banner, metaLines: metaLines, metaText: metaText };
   }
   /* tab=false: czytelne linie; tab=true: kolumny rozdzielone tabulatorem (Excel) */
@@ -225,17 +224,17 @@
     return '<!DOCTYPE html><html lang="pl"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>Raport odbioru ' + esc(i.order) + '</title><style>' + CSS + '</style></head><body>' +
-      '<div class="toolbar"><button id="copyAll" type="button">Kopiuj całość</button>' +
-      '<button id="copyTab" type="button" class="small">Dla Excela</button>' +
-      '<span class="hint" id="hint">Przyciski kopiowania nie działają w tej przeglądarce (wyłączony JavaScript) – zaznacz tekst i skopiuj go ręcznie albo skopiuj raport w aplikacji.</span></div>' +
+      '<div class="toolbar"><button hidden id="copyAll" type="button">Kopiuj całość</button>' +
+      '<button hidden id="copyTab" type="button" class="small">Dla Excela</button>' +
+      '<span class="hint" id="hint">Kopiowanie: rozwiń „Tekst do skopiowania” poniżej, dotknij pola, przytrzymaj → „Zaznacz wszystko” → „Kopiuj”.</span></div>' +
       '<div class="page" id="report">' +
       '<div class="head"><h1>RAPORT ODBIORU Z MAGAZYNU</h1><p>WYSZUKIWAJKA · sprawdzenie dostawy do produkcji</p></div>' +
       '<dl class="meta">' + i.metaLines.map(function (m) { return '<dt>' + m[0] + ': </dt><dd>' + esc(m[1]) + '</dd>'; }).join('') + '</dl>' +
       '<div class="banner ' + (i.complete ? 'good' : 'bad') + '">' + esc(i.banner) + '</div>' +
-      '<div class="stats"><div class="stat s-all"><b>' + rep.total + '</b><span>RAZEM</span></div>' +
+      '<div class="stats" style="grid-template-columns:repeat(' + (rep.partial.length ? 4 : 3) + ',1fr)"><div class="stat s-all"><b>' + rep.total + '</b><span>RAZEM</span></div>' +
       '<div class="stat s-ok"><b>' + rep.checked + '</b><span>ZAZNACZONE</span></div>' +
       '<div class="stat s-bad"><b>' + rep.missing.length + '</b><span>DO ZROBIENIA</span></div>' +
-      '<div class="stat s-warn"><b>' + rep.partial.length + '</b><span>NIEPEŁNE ILOŚCI</span></div></div>' +
+      (rep.partial.length ? '<div class="stat s-warn"><b>' + rep.partial.length + '</b><span>NIEPEŁNE ILOŚCI</span></div>' : '') + '</div>' +
       (data.items.length === 0 ? '<div class="empty">Lista jest pusta.</div>' : '') +
       secs.map(function (x, n) { return section(Core, x[0], x[1], x[2], n); }).join('') +
       '<div class="foot">WYSZUKIWAJKA · ' + esc(i.order) + ' · ' + esc(i.date) + '</div></div>' +

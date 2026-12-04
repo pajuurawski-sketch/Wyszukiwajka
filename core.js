@@ -203,6 +203,8 @@
     return it;
   }
 
+  var MACHINE_RE = /^[A-Za-z]{1,3}\s?\d{1,2}\s*[-–:]?\s*[A-ZĄĆĘŁŃÓŚŹŻ][A-ZĄĆĘŁŃÓŚŹŻ \/\-]{2,}:?$/;
+
   function linesToItems(lines) {
     var numbered = lines.filter(function (l) { return /^\s*\d{1,4}\s*[.)]\s+\S/.test(l); }).length;
     if (!numbered) return null;
@@ -217,6 +219,8 @@
         if (sec) it.sec = sec;
         out.push(it);
       } else {
+        // nazwa maszyny / stanowiska („G1 GILOTYNA”) to tytuł sekcji, nie detal
+        if (MACHINE_RE.test(t)) { sec = t.replace(/[:\s]+$/, ''); return; }
         var hasCode = t.split(/\s+/).some(function (tok) { return looksLikeCode(tok.replace(/[,:;]+$/, '')); });
         if (hasCode) { var p = parseLine(t); if (p) { if (sec) p.sec = sec; out.push(p); } }   // pozycja bez numeru, ale z kodem
         else sec = t.replace(/[:\s]+$/, '');                                                  // tytuł sekcji

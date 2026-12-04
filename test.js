@@ -61,4 +61,6 @@ assert.deepStrictEqual(sd[0],{code:'0718207',name:'Carcas back black',no:'1',qty
 assert.strictEqual(sd[1].name,'front drawer 02'); assert.strictEqual(sd[2].name,'Header body');
 assert.strictEqual(sd[3].info,undefined); assert.strictEqual(sd[4].qtyOrd,2); assert.strictEqual(sd[4].info,'80 + 2 PSP');
 assert.strictEqual(sd[5].sec,'METAL');
+const gl = C.textToItems("METAL:\n17. 0931887.SLDPRT_Topper_1szt\nG1 GILOTYNA\n18. 1021968.SLDPRT_Visual no.5 paper graphic_1szt");
+assert.strictEqual(gl.length,2); assert.strictEqual(gl[1].sec,'G1 GILOTYNA'); assert.strictEqual(gl[1].code,'1021968.SLDPRT');
 console.log('OK');
