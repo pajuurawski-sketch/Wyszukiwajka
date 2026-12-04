@@ -154,6 +154,9 @@ button.guess { display: block; width: 100%; margin: -6px 0 12px; padding: 11px; 
 .crop-body { align-self: center; border-radius: 22px; }
 .crop-body { max-height: calc(100vh - 150px); padding-bottom: 14px; }
 #cameraCapture { position: sticky; bottom: 0; box-shadow: 0 -8px 12px #f3f6ff; }
+.live-status { margin:0 0 10px; padding:10px 12px; border-radius:12px; background:#e3e9f6; color:#09294b; font-weight:700; font-size:15px; text-align:center; min-height:20px; }
+.live-status.ok { background:#c9f5d0; color:#0b6a22; }
+.live-status.warn { background:#fff1e0; color:#a35200; }
 .zoomrow { display:flex; align-items:center; gap:10px; margin:0 0 10px; font-weight:700; color:#09294b; }
 .zoomrow input { flex:1; height:36px; accent-color:#0b8a2a; }
 .zoomrow b { min-width:44px; text-align:right; }

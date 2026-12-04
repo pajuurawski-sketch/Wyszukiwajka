@@ -205,6 +205,7 @@
     c.it.qty = n;
     closeQty();
     toggle(c.it, c.list, true); // zaznacza, zapisuje i odświeża
+    if (scanFlow) { scanFlow = false; setTimeout(function () { startCamera(); }, 300); } // jak skaner kodów: od razu następny
   }
   function undoQty() {
     if (!qCur) return;
@@ -720,11 +721,12 @@
   }
   function stopCamera() {
     if (cameraStream) cameraStream.getTracks().forEach(function (t) { t.stop(); });
-    cameraStream = null; $('#cameraVideo').srcObject = null; zoomTrack = null; digiZoom = 1; $('#cameraVideo').style.transform = '';
+    liveRun++; cameraStream = null; $('#cameraVideo').srcObject = null; zoomTrack = null; digiZoom = 1; $('#cameraVideo').style.transform = '';
     $('#zoomRow').classList.add('hidden');
     $('#cameraSheet').classList.add('hidden');
   }
   async function startCamera() {
+    beepInit();
     if (!activeList()) { toast('Najpierw zaimportuj listę.'); return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       $('#photoCam').value = ''; $('#photoCam').click(); return;
@@ -741,6 +743,7 @@
       if (!video.videoWidth) await new Promise(function (res) { video.onloadedmetadata = res; setTimeout(res, 1500); });
       if (video.videoWidth && video.videoHeight) fitMedia($('#cameraMedia'), video.videoWidth, video.videoHeight);
       setupZoom();
+      startLive();
     } catch (e) {
       stopCamera();
       toast('Nie można uruchomić podglądu aparatu. Otwieram standardowy aparat.');
@@ -763,6 +766,84 @@
     stopCamera();
     if (blob) await scanImage(blob); else toast('Nie udało się wykonać zdjęcia.');
   }
+  /* ======= SKANER NA ŻYWO (jak skaner kodów kreskowych) =======
+     Kamera cały czas czyta ramkę. Gdy odczytany numer pasuje do pozycji z aktywnej listy:
+     sygnał dźwiękowy + wibracja -> od razu okno wpisywania ilości WZ. */
+  var liveRun = 0, scanFlow = false, audioCtx = null;
+  function beepInit() {
+    try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) { }
+  }
+  function beep() {
+    try {
+      beepInit();
+      var o = audioCtx.createOscillator(), g = audioCtx.createGain(), t = audioCtx.currentTime;
+      o.type = 'square'; o.frequency.value = 1900; g.gain.setValueAtTime(0.28, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + 0.2);
+    } catch (e) { }
+    try { if (navigator.vibrate) navigator.vibrate(90); } catch (e) { }
+  }
+  function liveStatus(txt, cls) { var n = $('#liveStatus'); n.textContent = txt; n.className = 'live-status' + (cls ? ' ' + cls : ''); }
+  function liveGray(c) { // szybkie przygotowanie klatki: skalowanie + rozciągnięcie kontrastu
+    var s = c.width > 760 ? 760 / c.width : (c.width < 420 ? Math.min(2, 420 / c.width) : 1);
+    var w = Math.max(16, Math.round(c.width * s)), h = Math.max(16, Math.round(c.height * s));
+    var o = document.createElement('canvas'); o.width = w; o.height = h;
+    var ctx = o.getContext('2d', { willReadFrequently: true }); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(c, 0, 0, w, h);
+    var img = ctx.getImageData(0, 0, w, h), d = img.data, hist = new Uint32Array(256), i, n = w * h;
+    for (i = 0; i < n; i++) { var g = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8; d[i * 4] = g; hist[g]++; }
+    var lo = 0, hi = 255, acc = 0;
+    for (i = 0; i < 256; i++) { acc += hist[i]; if (acc > n * 0.02) { lo = i; break; } }
+    acc = 0; for (i = 255; i >= 0; i--) { acc += hist[i]; if (acc > n * 0.02) { hi = i; break; } }
+    var rg = Math.max(30, hi - lo);
+    for (i = 0; i < n; i++) { var v = Math.max(0, Math.min(255, Math.round((d[i * 4] - lo) * 255 / rg))); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+    ctx.putImageData(img, 0, 0);
+    return o;
+  }
+  async function startLive() {
+    var list = activeList(); if (!list) return;
+    var id = ++liveRun;
+    liveStatus('Ładuję moduł rozpoznawania…');
+    var wk;
+    try {
+      wk = await getWorker(S.settings.ocr, function (m) {
+        if (id === liveRun && m.status) liveStatus('Ładuję moduł rozpoznawania… ' + (m.progress ? Math.round(m.progress * 100) + '%' : ''));
+      });
+    } catch (e) {
+      if (id === liveRun) liveStatus('Skaner na żywo niedostępny – użyj zdjęcia ręcznie.', 'warn');
+      return;
+    }
+    var video = $('#cameraVideo'), tick = 0, prev = null, hits = 0, sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+    while (id === liveRun && cameraStream) {
+      if (!video.videoWidth || video.readyState < 2) { await sleep(120); continue; }
+      var text = '';
+      try {
+        var cv = liveGray(cropCanvas(video, video.videoWidth, video.videoHeight, digiZoom));
+        var digits = (tick++ % 2 === 1);   // na przemian: tekst ogólny / tylko cyfry (czarno-biały)
+        await wk.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: digits ? '0123456789' : '' });
+        var r = await withTimeout(wk.recognize(digits ? binarize(cv) : cv), 20000, 'timeout');
+        if (id !== liveRun) return;
+        text = r.data.text || '';
+      } catch (e) { if (id !== liveRun) return; await sleep(200); continue; }
+      var ms = Core.ocrMatch(list.items, text), top = ms[0], second = ms[1];
+      var unique = top && (!second || second.score < top.score || second.it === top.it);
+      var sure = top && unique && (top.score >= 100);
+      if (top && unique && top.score >= 85) { if (prev === top.it) hits++; else { prev = top.it; hits = 1; } } else { prev = null; hits = 0; }
+      if (sure || (top && unique && top.score >= 85 && hits >= 2)) {
+        liveRun++;                      // koniec pętli
+        beep();
+        liveStatus('✔ ZNALEZIONO: ' + (top.it.code || top.it.name), 'ok');
+        await sleep(220);
+        stopCamera();
+        scanFlow = true;
+        openQty(top.it, list);
+        return;
+      }
+      var snip = (text.match(/[A-Za-z0-9][A-Za-z0-9\-_.\/]{3,}/) || [''])[0];
+      liveStatus(snip ? '🔎 Odczyt: ' + snip + (top ? ' – możliwe dopasowanie…' : ' – nie ma na liście') : '🔎 Szukam numeru z listy…', snip && !top ? 'warn' : '');
+      await sleep(30);
+    }
+  }
+
   function openCrop(file) {
     cropSourceFile = file;
     if (cropSourceUrl) URL.revokeObjectURL(cropSourceUrl);
@@ -1026,7 +1107,7 @@
   $('#manualCancel').addEventListener('click', function () { $('#manualSheet').classList.add('hidden'); });
   $('#manualCancelTop').addEventListener('click', function () { $('#manualSheet').classList.add('hidden'); });
   $('#manualQty').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); saveManual(); } });
-  $('#qCancel').addEventListener('click', closeQty);
+  $('#qCancel').addEventListener('click', function () { scanFlow = false; closeQty(); });
   $('#qUndo').addEventListener('click', undoQty);
   $('#qInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); confirmQty(); } });
   $('#btnReport').addEventListener('click', function () { openReport(activeList()); });
