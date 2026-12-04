@@ -541,6 +541,7 @@
     var c = document.createElement('canvas'); c.width = w; c.height = h;
     var ctx = c.getContext('2d', { willReadFrequently: true });
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); // biały margines poprawia odczyt przy ciasnym kadrze
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(bmp, pad, pad, iw, ih);
     var img = ctx.getImageData(0, 0, w, h), d = img.data, hist = new Uint32Array(256), i;
     for (i = 0; i < d.length; i += 4) {
@@ -560,6 +561,32 @@
     }
     ctx.putImageData(img, 0, 0);
     return c;
+  }
+
+  /* binaryzacja adaptacyjna (próg = lokalna średnia): czytelny druk także przy cieniu i słabym kontraście */
+  function binarize(src) {
+    var w = src.width, h = src.height;
+    var d = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+    var W = w + 1, I = new Float64Array(W * (h + 1)), x, y;
+    for (y = 0; y < h; y++) {
+      var run = 0;
+      for (x = 0; x < w; x++) { run += d[(y * w + x) * 4]; I[(y + 1) * W + x + 1] = I[y * W + x + 1] + run; }
+    }
+    var out = document.createElement('canvas'); out.width = w; out.height = h;
+    var octx = out.getContext('2d'), o = octx.createImageData(w, h), od = o.data;
+    var r = Math.max(12, Math.round(Math.min(w, h) / 8));
+    for (y = 0; y < h; y++) {
+      var y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+      for (x = 0; x < w; x++) {
+        var x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+        var sum = I[y1 * W + x1] - I[y0 * W + x1] - I[y1 * W + x0] + I[y0 * W + x0];
+        var mean = sum / ((x1 - x0) * (y1 - y0));
+        var v = d[(y * w + x) * 4] < mean * 0.86 ? 0 : 255, p = (y * w + x) * 4;
+        od[p] = od[p + 1] = od[p + 2] = v; od[p + 3] = 255;
+      }
+    }
+    octx.putImageData(o, 0, 0);
+    return out;
   }
 
   var lastOcrText = null, lastMatches = [];
@@ -591,7 +618,7 @@
   // dopasowuje obszar podglądu dokładnie do proporcji obrazu – dzięki temu ramka pokrywa się z wycinanym fragmentem
   function fitMedia(media, nw, nh) {
     var host = media.parentNode;
-    var maxW = host.clientWidth || 320, maxH = Math.round(window.innerHeight * 0.5);
+    var maxW = host.clientWidth || 320, maxH = Math.round(window.innerHeight * 0.56);
     var s = Math.min(maxW / nw, maxH / nh);
     media.style.width = Math.round(nw * s) + 'px';
     media.style.height = Math.round(nh * s) + 'px';
@@ -620,17 +647,41 @@
     });
   });
 
-  function cropFrom(src, sw, sh) {
+  function cropFrom(src, sw, sh, dz) {
     var r = frameRect();
+    if (dz && dz > 1) { r = { x: 0.5 + (r.x - 0.5) / dz, y: 0.5 + (r.y - 0.5) / dz, w: r.w / dz, h: r.h / dz }; } // zoom cyfrowy: ramka widzi mniejszy wycinek
     var sx = Math.round(sw * r.x), sy = Math.round(sh * r.y), cw = Math.round(sw * r.w), ch = Math.round(sh * r.h);
     var c = document.createElement('canvas'); c.width = cw; c.height = ch;
     c.getContext('2d').drawImage(src, sx, sy, cw, ch, 0, 0, cw, ch);
     return new Promise(function (resolve) { c.toBlob(resolve, 'image/jpeg', 0.95); });
   }
 
+  var digiZoom = 1, zoomTrack = null;
+  function setupZoom() {
+    var row = $('#zoomRow'), rng = $('#zoomRange'), val = $('#zoomVal'), video = $('#cameraVideo');
+    digiZoom = 1; video.style.transform = ''; zoomTrack = null;
+    var track = cameraStream && cameraStream.getVideoTracks()[0], caps = {};
+    try { caps = (track && track.getCapabilities && track.getCapabilities()) || {}; } catch (e) { }
+    try { // ciągły autofocus – ostrość na drobnym druku
+      if (track && caps.focusMode && caps.focusMode.indexOf('continuous') >= 0) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () { });
+    } catch (e) { }
+    if (caps.zoom && caps.zoom.max > caps.zoom.min) { // zoom optyczny aparatu (ostry obraz)
+      zoomTrack = track;
+      rng.min = caps.zoom.min; rng.max = Math.min(caps.zoom.max, caps.zoom.min * 8); rng.step = caps.zoom.step || 0.1; rng.value = caps.zoom.min;
+    } else { rng.min = 1; rng.max = 4; rng.step = 0.1; rng.value = 1; } // zoom cyfrowy
+    val.textContent = (+rng.value).toFixed(1).replace('.0', '') + '×';
+    row.classList.remove('hidden');
+    rng.oninput = function () {
+      var z = parseFloat(rng.value);
+      val.textContent = z.toFixed(1).replace('.0', '') + '×';
+      if (zoomTrack) { zoomTrack.applyConstraints({ advanced: [{ zoom: z }] }).catch(function () { }); }
+      else { digiZoom = z; video.style.transform = 'scale(' + z + ')'; }
+    };
+  }
   function stopCamera() {
     if (cameraStream) cameraStream.getTracks().forEach(function (t) { t.stop(); });
-    cameraStream = null; $('#cameraVideo').srcObject = null;
+    cameraStream = null; $('#cameraVideo').srcObject = null; zoomTrack = null; digiZoom = 1; $('#cameraVideo').style.transform = '';
+    $('#zoomRow').classList.add('hidden');
     $('#cameraSheet').classList.add('hidden');
   }
   async function startCamera() {
@@ -640,7 +691,7 @@
     }
     try {
       cameraStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false });
       var video = $('#cameraVideo'); video.srcObject = cameraStream;
       frameCtr = { x: 0.5, y: 0.5 };
       $('#cameraSheet').classList.remove('hidden');
@@ -648,6 +699,7 @@
       await video.play();
       if (!video.videoWidth) await new Promise(function (res) { video.onloadedmetadata = res; setTimeout(res, 1500); });
       if (video.videoWidth && video.videoHeight) fitMedia($('#cameraMedia'), video.videoWidth, video.videoHeight);
+      setupZoom();
     } catch (e) {
       stopCamera();
       toast('Nie można uruchomić podglądu aparatu. Otwieram standardowy aparat.');
@@ -657,7 +709,7 @@
   async function captureCamera() {
     var video = $('#cameraVideo');
     if (!cameraStream || !video.videoWidth) { toast('Aparat jeszcze się uruchamia.'); return; }
-    var blob = await cropFrom(video, video.videoWidth, video.videoHeight);
+    var blob = await cropFrom(video, video.videoWidth, video.videoHeight, digiZoom);
     stopCamera();
     if (blob) await scanImage(blob); else toast('Nie udało się wykonać zdjęcia.');
   }
@@ -700,11 +752,37 @@
         if (m.status) setOcrProgress('OCR: ' + statusPl(m.status) + (m.progress ? ' ' + Math.round(m.progress * 100) + '%' : ''), m.progress || 0.05);
       });
       if (run !== ocrRun) return;
-      try { await wk.setParameters({ tessedit_pageseg_mode: '6' }); } catch (e) { }
-      setOcrProgress('OCR: rozpoznaję tekst…', 0.1);
+      /* 3 przebiegi: (1) obraz z wyrównanym kontrastem, (2) wersja czarno-biała (rzadki tekst), (3) tylko cyfry.
+         Wyniki łączymy – dopasowanie do listy dostaje więcej szans na trafienie. */
+      var parts = [];
+      try { await wk.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: '' }); } catch (e) { }
+      setOcrProgress('OCR 1/3: rozpoznaję tekst…', 0.1);
       var r = await withTimeout(wk.recognize(canvas), 120000, 'Rozpoznawanie trwa zbyt długo. Zrób ostrzejsze zdjęcie z bliska.');
       if (run !== ocrRun) return;
-      lastOcrText = r.data.text || '';
+      parts.push(r.data.text || '');
+      var bin = null;
+      try { bin = binarize(canvas); } catch (e) { console.error(e); }
+      if (bin) {
+        try {
+          await wk.setParameters({ tessedit_pageseg_mode: '11', tessedit_char_whitelist: '' });
+          setOcrProgress('OCR 2/3: wersja czarno-biała…', 0.5);
+          var r2 = await withTimeout(wk.recognize(bin), 60000, 'timeout');
+          if (run !== ocrRun) return;
+          parts.push(r2.data.text || '');
+          await wk.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: '0123456789' });
+          setOcrProgress('OCR 3/3: cyfry…', 0.8);
+          var r3 = await withTimeout(wk.recognize(bin), 60000, 'timeout');
+          if (run !== ocrRun) return;
+          parts.push(r3.data.text || '');
+        } catch (e2) { console.error(e2); }
+        try { await wk.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: '' }); } catch (e) { }
+      }
+      var seenL = new Set(), merged = [];
+      parts.join('\n').split(/\r?\n/).forEach(function (ln) {
+        var t = ln.trim(), k = t.toLowerCase();
+        if (t && !seenL.has(k)) { seenL.add(k); merged.push(t); }
+      });
+      lastOcrText = merged.join('\n');
       $('#ocrText').value = lastOcrText;
       setOcrProgress('Gotowe', 1);
       $('#ocrResult').classList.remove('hidden');

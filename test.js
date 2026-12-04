@@ -66,4 +66,8 @@ assert.strictEqual(gl.length,2); assert.strictEqual(gl[1].sec,'G1 GILOTYNA'); as
 const old=[{code:'0931887.SLDPRT',name:'Topper',no:'17',sec:'METAL'},{code:'G1',name:'GILOTYNA',sec:'METAL'},{code:'1021968.SLDPRT',name:'Visual',no:'18',sec:'METAL'},{code:'T-1',name:'x',no:'19',sec:'LASER'}].map(C.prepareItem);
 assert.ok(C.fixMachineHeaders(old)); assert.strictEqual(old.length,3); assert.strictEqual(old[1].sec,'G1 GILOTYNA'); assert.strictEqual(old[2].sec,'LASER');
 assert.strictEqual(C.textToItems("1. 0902687_Shelf metal bracket - POS 1-3_550 sztuk")[0].qtyOrd,550);
+const nm=[{code:'0902687',name:'Shelf'},{code:'0928165',name:'Side'}].map(C.prepareItem);
+assert.ok(C.ocrMatch(nm,'Part name 0902687 Shelf').find(x=>x.it.code==='0902687'&&x.score===100));
+assert.ok(C.ocrMatch(nm,'0902B87').find(x=>x.it.code==='0902687'&&x.score>=85));
+assert.ok(C.ocrMatch(nm,'0982687').find(x=>x.it.code==='0902687'&&x.score>=60));
 console.log('OK');

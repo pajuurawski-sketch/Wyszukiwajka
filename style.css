@@ -151,6 +151,10 @@ button.guess { display: block; width: 100%; margin: -6px 0 12px; padding: 11px; 
 
 /* Podgląd skanowania z ograniczonym polem OCR */
 .crop-body { align-self: center; border-radius: 22px; }
+.zoomrow { display:flex; align-items:center; gap:10px; margin:0 0 10px; font-weight:700; color:#09294b; }
+.zoomrow input { flex:1; height:36px; accent-color:#0b8a2a; }
+.zoomrow b { min-width:44px; text-align:right; }
+.crop-media video { transform-origin:50% 50%; }
 .crop-preview { width: 100%; background: #071b31; border-radius: 14px; display:flex; align-items:center; justify-content:center; margin-bottom:10px; }
 .crop-media { position: relative; width: 100%; aspect-ratio: 3 / 4; overflow: hidden; touch-action: none; line-height: 0; }
 .crop-media img, .crop-media video { position:absolute; inset:0; width:100%; height:100%; display:block; object-fit:fill; user-select:none; -webkit-user-drag:none; }

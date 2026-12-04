@@ -349,6 +349,7 @@
           if (ik.length >= 5 && x.k.length >= 5) {
             if (x.k.indexOf(ik) >= 0 || ik.indexOf(x.k) >= 0) best = Math.max(best, 70);
             else if (lev(x.k, ik, 1) <= 1) best = Math.max(best, 85);
+            else if (/^\d{7,}$/.test(ik) && /^\d{6,}$/.test(x.k) && lev(x.k, ik, 2) <= 2) best = Math.max(best, 60); // 2 pomyłki w długim numerze: tylko jako „możliwe”
           }
         }
         if (best < 100 && ik.length >= 5) {
