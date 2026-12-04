@@ -618,7 +618,7 @@
   // dopasowuje obszar podglądu dokładnie do proporcji obrazu – dzięki temu ramka pokrywa się z wycinanym fragmentem
   function fitMedia(media, nw, nh) {
     var host = media.parentNode;
-    var maxW = host.clientWidth || 320, maxH = Math.round(window.innerHeight * 0.56);
+    var maxW = host.clientWidth || 320, maxH = Math.round(window.innerHeight * (media.id === 'cameraMedia' ? 0.40 : 0.56));
     var s = Math.min(maxW / nw, maxH / nh);
     media.style.width = Math.round(nw * s) + 'px';
     media.style.height = Math.round(nh * s) + 'px';
@@ -639,6 +639,10 @@
   }
   bindFramePicker($('#cameraMedia'));
   bindFramePicker($('#cropMedia'));
+  $('#cameraMedia').addEventListener('pointerup', function (e) {
+    var b = this.getBoundingClientRect();
+    refocus({ x: clamp((e.clientX - b.left) / b.width, 0, 1), y: clamp((e.clientY - b.top) / b.height, 0, 1) });
+  });
   $$('.sizebtn').forEach(function (b) {
     b.addEventListener('click', function () {
       var order = ['s', 'm', 'l'];
@@ -647,16 +651,48 @@
     });
   });
 
-  function cropFrom(src, sw, sh, dz) {
+  function cropCanvas(src, sw, sh, dz) {
     var r = frameRect();
     if (dz && dz > 1) { r = { x: 0.5 + (r.x - 0.5) / dz, y: 0.5 + (r.y - 0.5) / dz, w: r.w / dz, h: r.h / dz }; } // zoom cyfrowy: ramka widzi mniejszy wycinek
     var sx = Math.round(sw * r.x), sy = Math.round(sh * r.y), cw = Math.round(sw * r.w), ch = Math.round(sh * r.h);
     var c = document.createElement('canvas'); c.width = cw; c.height = ch;
     c.getContext('2d').drawImage(src, sx, sy, cw, ch, 0, 0, cw, ch);
-    return new Promise(function (resolve) { c.toBlob(resolve, 'image/jpeg', 0.95); });
+    return c;
   }
+  function cropFrom(src, sw, sh, dz) { return toBlob(cropCanvas(src, sw, sh, dz)); }
 
   var digiZoom = 1, zoomTrack = null;
+  /* ostrość: po zmianie zoomu i po dotknięciu podglądu wymuszamy ponowne ustawienie ostrości */
+  function camTrack() { return cameraStream && cameraStream.getVideoTracks()[0]; }
+  function camCaps() { var t = camTrack(); try { return (t && t.getCapabilities && t.getCapabilities()) || {}; } catch (e) { return {}; } }
+  function refocus(pt) {
+    var t = camTrack(), caps = camCaps();
+    if (!t || !caps.focusMode) return Promise.resolve();
+    var modes = caps.focusMode, adv = {};
+    if (pt && caps.pointsOfInterest) adv.pointsOfInterest = [pt];
+    var first = modes.indexOf('single-shot') >= 0 ? 'single-shot' : (modes.indexOf('continuous') >= 0 ? 'continuous' : null);
+    if (!first) return Promise.resolve();
+    adv.focusMode = first;
+    return t.applyConstraints({ advanced: [adv] }).then(function () {
+      return new Promise(function (r) { setTimeout(r, 700); });
+    }).then(function () {
+      if (first !== 'continuous' && modes.indexOf('continuous') >= 0) return t.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+    }).catch(function () { });
+  }
+  function sharpness(c) { // wariancja laplasjanu: im większa, tym ostrzejszy obraz
+    var s = Math.min(1, 360 / c.width), w = Math.max(8, Math.round(c.width * s)), h = Math.max(8, Math.round(c.height * s));
+    var t = document.createElement('canvas'); t.width = w; t.height = h;
+    var tc = t.getContext('2d', { willReadFrequently: true }); tc.drawImage(c, 0, 0, w, h);
+    var d = tc.getImageData(0, 0, w, h).data, g = new Float32Array(w * h), i, x, y;
+    for (i = 0; i < w * h; i++) g[i] = d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114;
+    var sum = 0, sq = 0, n = 0;
+    for (y = 1; y < h - 1; y++) for (x = 1; x < w - 1; x++) {
+      var l = 4 * g[y * w + x] - g[y * w + x - 1] - g[y * w + x + 1] - g[(y - 1) * w + x] - g[(y + 1) * w + x];
+      sum += l; sq += l * l; n++;
+    }
+    return n ? sq / n - (sum / n) * (sum / n) : 0;
+  }
+  function toBlob(c) { return new Promise(function (resolve) { c.toBlob(resolve, 'image/jpeg', 0.95); }); }
   function setupZoom() {
     var row = $('#zoomRow'), rng = $('#zoomRange'), val = $('#zoomVal'), video = $('#cameraVideo');
     digiZoom = 1; video.style.transform = ''; zoomTrack = null;
@@ -667,14 +703,17 @@
     } catch (e) { }
     if (caps.zoom && caps.zoom.max > caps.zoom.min) { // zoom optyczny aparatu (ostry obraz)
       zoomTrack = track;
-      rng.min = caps.zoom.min; rng.max = Math.min(caps.zoom.max, caps.zoom.min * 8); rng.step = caps.zoom.step || 0.1; rng.value = caps.zoom.min;
-    } else { rng.min = 1; rng.max = 4; rng.step = 0.1; rng.value = 1; } // zoom cyfrowy
+      rng.min = caps.zoom.min; rng.max = Math.min(caps.zoom.max, caps.zoom.min * 4); rng.step = caps.zoom.step || 0.1; rng.value = rng.max; // domyślnie maksimum (4×)
+      try { track.applyConstraints({ advanced: [{ zoom: parseFloat(rng.value) }] }).then(refocus, function () { }); } catch (e) { }
+    } else { // zoom cyfrowy
+      rng.min = 1; rng.max = 4; rng.step = 0.1; rng.value = 4; digiZoom = 4; video.style.transform = 'scale(4)';
+    }
     val.textContent = (+rng.value).toFixed(1).replace('.0', '') + '×';
     row.classList.remove('hidden');
     rng.oninput = function () {
       var z = parseFloat(rng.value);
       val.textContent = z.toFixed(1).replace('.0', '') + '×';
-      if (zoomTrack) { zoomTrack.applyConstraints({ advanced: [{ zoom: z }] }).catch(function () { }); }
+      if (zoomTrack) { zoomTrack.applyConstraints({ advanced: [{ zoom: z }] }).then(refocus, function () { }); }
       else { digiZoom = z; video.style.transform = 'scale(' + z + ')'; }
     };
   }
@@ -694,6 +733,7 @@
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false });
       var video = $('#cameraVideo'); video.srcObject = cameraStream;
       frameCtr = { x: 0.5, y: 0.5 };
+      S.settings.frame = 'l'; save(); // skaner startuje z dużą ramką
       $('#cameraSheet').classList.remove('hidden');
       drawFrames();
       await video.play();
@@ -709,7 +749,16 @@
   async function captureCamera() {
     var video = $('#cameraVideo');
     if (!cameraStream || !video.videoWidth) { toast('Aparat jeszcze się uruchamia.'); return; }
-    var blob = await cropFrom(video, video.videoWidth, video.videoHeight, digiZoom);
+    toast('Ustawiam ostrość…');
+    await refocus();
+    // 5 klatek w odstępie 160 ms – do OCR bierzemy najostrzejszą
+    var best = null, bestS = -1;
+    for (var k = 0; k < 5; k++) {
+      var cv = cropCanvas(video, video.videoWidth, video.videoHeight, digiZoom), sc = sharpness(cv);
+      if (sc > bestS) { bestS = sc; best = cv; }
+      if (k < 4) await new Promise(function (r) { setTimeout(r, 160); });
+    }
+    var blob = best ? await toBlob(best) : null;
     stopCamera();
     if (blob) await scanImage(blob); else toast('Nie udało się wykonać zdjęcia.');
   }
