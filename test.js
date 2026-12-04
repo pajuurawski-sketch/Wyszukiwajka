@@ -70,4 +70,7 @@ const nm=[{code:'0902687',name:'Shelf'},{code:'0928165',name:'Side'}].map(C.prep
 assert.ok(C.ocrMatch(nm,'Part name 0902687 Shelf').find(x=>x.it.code==='0902687'&&x.score===100));
 assert.ok(C.ocrMatch(nm,'0902B87').find(x=>x.it.code==='0902687'&&x.score>=85));
 assert.ok(C.ocrMatch(nm,'0982687').find(x=>x.it.code==='0902687'&&x.score>=60));
+const ov=[{code:'A-100',name:'a',qtyOrd:2},{code:'A-101',name:'b',qtyOrd:2}].map(C.prepareItem);
+ov[0].done=true; ov[0].qty=5; ov[1].done=true; ov[1].qty=2;
+const ro=C.buildReport(ov); assert.strictEqual(ro.over.length,1); assert.strictEqual(ro.ok.length,1); assert.strictEqual(ro.checked,2);
 console.log('OK');

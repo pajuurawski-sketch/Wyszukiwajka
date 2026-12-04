@@ -386,12 +386,13 @@
   function itemState(it) {
     if (!it.done) return 'missing';
     if (it.qtyOrd != null && it.qty != null && it.qty < it.qtyOrd) return 'partial';
+    if (it.qtyOrd != null && it.qty != null && it.qty > it.qtyOrd) return 'over';   // nadwyżka
     return 'ok';
   }
   function buildReport(items) {
-    var r = { total: items.length, ok: [], partial: [], missing: [] };
+    var r = { total: items.length, ok: [], partial: [], over: [], missing: [] };
     items.forEach(function (it) { r[itemState(it)].push(it); });
-    r.checked = r.ok.length + r.partial.length;
+    r.checked = r.ok.length + r.partial.length + r.over.length;
     return r;
   }
   function fmtQty(n) { return n == null ? '' : String(Math.round(n * 1000) / 1000).replace('.', ','); }

@@ -93,12 +93,12 @@
 
   /* ================= UI: pomocnicze ================= */
   var toastTimer;
-  function toast(msg) {
+  function toast(msg, ms) {
     var t = $('#toast');
     t.textContent = msg;
     t.classList.remove('hidden');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.classList.add('hidden'); }, 3200);
+    toastTimer = setTimeout(function () { t.classList.add('hidden'); }, ms || 3200);
   }
   function busy(msg) { $('#busyText').textContent = msg; $('#busy').classList.remove('hidden'); }
   function busyOff() { $('#busy').classList.add('hidden'); }
@@ -158,7 +158,7 @@
 
   function rowEl(it, list, showList) {
     var st = Core.itemState(it);
-    var row = el('div', { class: 'result' + (it.done ? ' done' : '') + (st === 'partial' ? ' partial' : '') });
+    var row = el('div', { class: 'result' + (it.done ? ' done' : '') + (st === 'partial' ? ' partial' : '') + (st === 'over' ? ' over' : '') });
     var cb = el('input', { type: 'checkbox', 'aria-label': 'Zaznaczone', tabindex: '-1' });
     cb.checked = !!it.done;
     var d = el('div', { class: 'details' });
@@ -169,6 +169,7 @@
     if (it.name) d.append(el('div', { class: 'description' + (it.code ? '' : ' solo'), text: it.name }));
     if (showList) d.append(el('div', { class: 'tag', text: list.name }));
     if (ordText(it)) d.append(el('div', { class: 'ord', text: ordText(it) }));
+    if (st === 'over') d.append(el('div', { class: 'status over', text: 'ℹ NADWYŻKA (' + Core.fmtQty(it.qty) + ' z ' + Core.fmtQty(it.qtyOrd) + ')' }));
     if (st === 'partial') d.append(el('div', { class: 'status warn', text: '⚠ NIEPEŁNA ILOŚĆ (' + Core.fmtQty(it.qty) + ' z ' + Core.fmtQty(it.qtyOrd) + ')' }));
     else if (it.done) d.append(el('div', { class: 'status', text: '✓ ZAZNACZONO' }));
 
@@ -918,6 +919,8 @@
     var r = Core.buildReport(l.items);
     $('#repSummary').textContent = '';
     $('#repSummary').append(el('div', { class: 'sum ok' }, el('b', { text: String(r.checked) }), 'zaznaczone'), el('div', { class: 'sum bad' }, el('b', { text: String(r.missing.length) }), 'do zrobienia'), el('div', { class: 'sum warn' }, el('b', { text: String(r.partial.length) }), 'niepełne ilości'));
+    if (r.over.length) $('#repSummary').append(el('div', { class: 'sum over' }, el('b', { text: String(r.over.length) }), 'nadwyżki'));
+    $('#repSummary').style.gridTemplateColumns = 'repeat(' + (r.over.length ? 4 : 3) + ',1fr)';
     $('#repNote').textContent = r.missing.length ? 'Pozycje niezaznaczone trafią do raportu jako DO ZROBIENIA – NIE DOJECHAŁO.' : 'Wszystko zaznaczone – raport pokaże komplet.';
     $('#rsheet').classList.remove('hidden');
   }
@@ -946,8 +949,36 @@
   async function copyReport(tab) {
     var l = repList; if (!l) return;
     var meta = { order: $('#repOrder').value.trim(), wz: $('#repWz').value.trim(), by: $('#repBy').value.trim() };
-    var text = Report.text({ order: meta.order, wz: meta.wz, by: meta.by, list: l.name, date: new Date(), items: l.items, Core: Core }, tab);
-    toast((await copyText(text)) ? (tab ? 'Skopiowano – wklej do Excela' : 'Raport skopiowany') : 'Nie udało się skopiować');
+    var data = { order: meta.order, wz: meta.wz, by: meta.by, list: l.name, date: new Date(), items: l.items, Core: Core };
+    var text = Report.text(data, tab);
+    if (tab) { toast((await copyText(text)) ? 'Skopiowano – wklej do Excela' : 'Nie udało się skopiować'); return; }
+    /* tekst kolorowy: do schowka trafia wersja HTML (kolory) + zwykły tekst, potem otwieramy pocztę */
+    var ok = await copyRich(Report.emailHtml(data), text);
+    if (!ok) ok = await copyText(text);
+    var r = Core.buildReport(l.items);
+    var subj = 'Raport odbioru ' + (meta.order || l.name) + (r.missing.length ? ' – braki: ' + r.missing.length : ' – komplet');
+    toast(ok ? 'Raport skopiowany (z kolorami). W mailu przytrzymaj treść → Wklej.' : 'Nie udało się skopiować raportu', 6000);
+    setTimeout(function () { window.location.href = 'mailto:?subject=' + encodeURIComponent(subj); }, 350);
+  }
+  /* kopiowanie tekstu sformatowanego (kolory) – zachowane po wklejeniu do Gmaila/Outlooka */
+  async function copyRich(html, plain) {
+    try {
+      if (navigator.clipboard && window.ClipboardItem && navigator.clipboard.write) {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([plain], { type: 'text/plain' }) })]);
+        return true;
+      }
+    } catch (e) { }
+    var box = el('div', { contenteditable: 'true', style: 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:.01;overflow:hidden;font-size:16px' });
+    box.innerHTML = html;
+    document.body.append(box);
+    var ok = false;
+    try {
+      var rg = document.createRange(); rg.selectNodeContents(box);
+      var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+      ok = document.execCommand('copy'); sel.removeAllRanges();
+    } catch (e) { }
+    box.remove(); return ok;
   }
   async function makeReport() {
     var l = repList; if (!l) return;

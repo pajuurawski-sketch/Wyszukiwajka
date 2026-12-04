@@ -132,7 +132,8 @@ button.guess { display: block; width: 100%; margin: -6px 0 12px; padding: 11px; 
 .sums { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; margin-bottom: 8px; }
 .sum { border-radius: 14px; padding: 10px 4px; text-align: center; font-size: 11px; font-weight: bold; }
 .sum b { display: block; font-size: 24px; }
-.sum.ok { background: #dcffda; color: #0b8a2a; } .sum.bad { background: #fde8e6; color: #b42318; } .sum.warn { background: #fff3dc; color: #a15c00; }
+.sum.over { background: #dbeafe; color: #1d4ed8; } .result.over { background: #e8f0ff; border-color: #8fb0f5; } .status.over { color: #1d4ed8; font-weight: bold; }
+.sum.ok { background: #dcffda; color: #0b8a2a; } .sum.bad { background: #fde8e6; color: #b42318; } .sum.warn { background: #fff1e0; color: #e8710a; }
 .field { display: block; font-weight: bold; color: #09294b; margin-top: 12px; font-size: 14px; }
 .field input { display: block; width: 100%; margin-top: 5px; font-size: 17px; padding: 12px; border: 2px solid #d1d9ed; border-radius: 12px; font-weight: normal; }
 #rsheet { z-index: 25; }

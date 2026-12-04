@@ -14,7 +14,7 @@
   }
 
   var CSS = [
-    ':root{--navy:#09294b;--ink:#14243a;--grey:#667085;--line:#d9e0f0;--green:#0b8a2a;--green-bg:#e3f7e3;--red:#b42318;--red-bg:#fde8e6;--amber:#a15c00;--amber-bg:#fff3dc;--blue-bg:#e2e9f8}',
+    ':root{--navy:#09294b;--ink:#14243a;--grey:#667085;--line:#d9e0f0;--green:#0b8a2a;--green-bg:#e3f7e3;--red:#b42318;--red-bg:#fde8e6;--amber:#e8710a;--amber-bg:#fff1e0;--blue-bg:#e2e9f8;--over:#1d4ed8;--over-bg:#dbeafe}',
     '*{box-sizing:border-box}',
     'html{-webkit-text-size-adjust:100%}',
     'body{margin:0;background:#eef2f9;color:var(--ink);font:15px/1.4 Roboto,"Segoe UI","Helvetica Neue",Arial,sans-serif}',
@@ -62,6 +62,10 @@
     '.st.missing{color:var(--red)}.st.missing::after{content:"\\00d7"}',
     '.st.ok{color:var(--green)}.st.ok::after{content:"\\2713"}',
     '.st.partial{color:var(--amber)}.st.partial::after{content:"\\2212"}',
+    '.sec.over .sec-head{background:var(--over-bg);color:var(--over);border-color:var(--over)}',
+    '.sec.over td.wz,.sec.over td.qty{color:var(--over)}',
+    '.s-over{background:var(--over-bg);color:var(--over)}',
+    '.st.over{color:var(--over)}.st.over::after{content:"+"}',
     '.empty{padding:16px;color:var(--grey)}',
     '.foot{text-align:center;color:var(--grey);font-size:12px;margin-top:10px}',
     '.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#111c2e;color:#fff;padding:10px 18px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}',
@@ -168,6 +172,7 @@
     return [
       ['bad', 'DO ZROBIENIA – NIE DOJECHAŁO', rep.missing],
       ['warn', 'NIEPEŁNE ILOŚCI (mniej niż zamówiono)', rep.partial],
+      ['over', 'NADWYŻKA ILOŚCI (więcej niż zamówiono)', rep.over],
       ['ok', 'ZAZNACZONE – DOJECHAŁO', rep.ok]
     ].filter(function (x) { return x[2].length; });
   }
@@ -185,6 +190,41 @@
     });
     return lines.join('\n');
   }
+  function itemLine(Core, it) {
+    var name = String(it.name || '') + (it.info ? ' ' + it.info : '');
+    var ord = it.qtyOrd != null ? Core.fmtQty(it.qtyOrd) + (it.unit ? ' ' + it.unit : '') : '';
+    var wz = it.qty != null ? Core.fmtQty(it.qty) : '';
+    return [it.no ? it.no + '.' : '', it.code || '—', name.trim(), ord, wz].filter(Boolean).join(' ');
+  }
+  var COL = { ok: '#0b8a2a', missing: '#d92d20', partial: '#e8710a', over: '#1d4ed8' };  // zielony / czerwony / pomarańczowy / niebieski
+  var SEC_COL = { ok: COL.ok, bad: COL.missing, warn: COL.partial, over: COL.over };
+
+  /* kolorowy tekst do wklejenia w e-mail (style inline – działają w Gmailu i Outlooku) */
+  function emailHtml(data) {
+    var i = info(data), Core = i.Core, rep = i.rep, out = [];
+    function line(txt, st) { out.push('<div style="margin:0 0 3px;' + (st || '') + '">' + esc(txt) + '</div>'); }
+    function span(txt, col) { return '<span style="color:' + col + ';font-weight:bold">' + esc(txt) + '</span>'; }
+    out.push('<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#14243a">');
+    line('RAPORT ODBIORU Z MAGAZYNU', 'font-size:17px;font-weight:bold');
+    i.metaLines.forEach(function (m) { line(m[0] + ': ' + m[1]); });
+    line(i.banner, 'font-weight:bold;color:' + (i.complete ? COL.ok : COL.missing));
+    out.push('<div style="margin:0 0 3px">Razem: <b>' + rep.total + '</b> · ' + span('Zaznaczone: ' + rep.checked, COL.ok) + ' · ' +
+      span('Do zrobienia: ' + rep.missing.length, COL.missing) +
+      (rep.partial.length ? ' · ' + span('Niepełne ilości: ' + rep.partial.length, COL.partial) : '') +
+      (rep.over.length ? ' · ' + span('Nadwyżki: ' + rep.over.length, COL.over) : '') + '</div>');
+    sectionList(rep).forEach(function (x) {
+      var col = SEC_COL[x[0]], prev = null;
+      out.push('<div style="margin:14px 0 4px;font-weight:bold;font-size:16px;color:' + col + '">' + esc(x[1] + ' (' + x[2].length + ')') + '</div>');
+      x[2].forEach(function (it) {
+        if (it.sec && it.sec !== prev) out.push('<div style="margin:8px 0 2px;font-weight:bold;color:#09294b">' + esc(it.sec) + '</div>');
+        prev = it.sec || '';
+        line(itemLine(Core, it), 'color:' + col);
+      });
+    });
+    out.push('</div>');
+    return out.join('');
+  }
+
   function info(data) {
     var Core = data.Core, rep = Core.buildReport(data.items), date = fmtDate(data.date || new Date());
     var order = data.order || data.list || '—', complete = rep.missing.length === 0 && rep.partial.length === 0;
@@ -193,7 +233,7 @@
         (rep.partial.length ? ' · niepełne ilości: ' + rep.partial.length : '');
     var metaLines = [['Zlecenie', order], ['Sprawdził', data.by || '—'], ['Data', date]];
     var metaText = 'RAPORT ODBIORU Z MAGAZYNU\n' + metaLines.map(function (m) { return m[0] + ': ' + m[1]; }).join('\n') + '\n' + banner +
-      '\nRazem: ' + rep.total + ' · Zaznaczone: ' + rep.checked + ' · Do zrobienia: ' + rep.missing.length + (rep.partial.length ? ' · Niepełne ilości: ' + rep.partial.length : '');
+      '\nRazem: ' + rep.total + ' · Zaznaczone: ' + rep.checked + ' · Do zrobienia: ' + rep.missing.length + (rep.partial.length ? ' · Niepełne ilości: ' + rep.partial.length : '') + (rep.over.length ? ' · Nadwyżki: ' + rep.over.length : '');
     return { Core: Core, rep: rep, date: date, order: order, complete: complete, banner: banner, metaLines: metaLines, metaText: metaText };
   }
   /* tab=false: czytelne linie; tab=true: kolumny rozdzielone tabulatorem (Excel) */
@@ -231,15 +271,16 @@
       '<div class="head"><h1>RAPORT ODBIORU Z MAGAZYNU</h1><p>WYSZUKIWAJKA · sprawdzenie dostawy do produkcji</p></div>' +
       '<dl class="meta">' + i.metaLines.map(function (m) { return '<dt>' + m[0] + ': </dt><dd>' + esc(m[1]) + '</dd>'; }).join('') + '</dl>' +
       '<div class="banner ' + (i.complete ? 'good' : 'bad') + '">' + esc(i.banner) + '</div>' +
-      '<div class="stats" style="grid-template-columns:repeat(' + (rep.partial.length ? 4 : 3) + ',1fr)"><div class="stat s-all"><b>' + rep.total + '</b><span>RAZEM</span></div>' +
+      '<div class="stats" style="grid-template-columns:repeat(' + (3 + (rep.partial.length ? 1 : 0) + (rep.over.length ? 1 : 0)) + ',1fr)"><div class="stat s-all"><b>' + rep.total + '</b><span>RAZEM</span></div>' +
       '<div class="stat s-ok"><b>' + rep.checked + '</b><span>ZAZNACZONE</span></div>' +
       '<div class="stat s-bad"><b>' + rep.missing.length + '</b><span>DO ZROBIENIA</span></div>' +
-      (rep.partial.length ? '<div class="stat s-warn"><b>' + rep.partial.length + '</b><span>NIEPEŁNE ILOŚCI</span></div>' : '') + '</div>' +
+      (rep.partial.length ? '<div class="stat s-warn"><b>' + rep.partial.length + '</b><span>NIEPEŁNE ILOŚCI</span></div>' : '') +
+      (rep.over.length ? '<div class="stat s-over"><b>' + rep.over.length + '</b><span>NADWYŻKI</span></div>' : '') + '</div>' +
       (data.items.length === 0 ? '<div class="empty">Lista jest pusta.</div>' : '') +
       secs.map(function (x, n) { return section(Core, x[0], x[1], x[2], n); }).join('') +
       '<div class="foot">WYSZUKIWAJKA · ' + esc(i.order) + ' · ' + esc(i.date) + '</div></div>' +
       '<div class="toast" id="toast"></div><script>(' + JS.slice(1, -1) + ')(' + tj + ');<\/script></body></html>';
   }
 
-  root.Report = { html: html, text: text };
+  root.Report = { html: html, text: text, emailHtml: emailHtml };
 })(typeof window !== 'undefined' ? window : this);
