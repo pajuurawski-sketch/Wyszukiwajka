@@ -36,7 +36,7 @@
         if (d && Array.isArray(d.lists)) {
           d.settings = Object.assign({}, DEFAULTS, d.settings);
           d.history = d.history || [];
-          d.lists.forEach(function (l) { l.items.forEach(Core.prepareItem); });
+          d.lists.forEach(function (l) { l.items.forEach(Core.prepareItem); Core.fixMachineHeaders(l.items); });
           return d;
         }
       }
@@ -134,7 +134,7 @@
 
   function ordText(it) {
     var p = [];
-    if (it.qtyOrd != null) p.push('zamówiono: ' + Core.fmtQty(it.qtyOrd) + (it.unit ? ' ' + it.unit : ''));
+    p.push(it.qtyOrd != null ? 'zamówiono: ' + Core.fmtQty(it.qtyOrd) + (it.unit ? ' ' + it.unit : '') : 'zamówiono: brak ilości w liście');
     if (it.info) p.push('/ ' + it.info);
     return p.join('   ');
   }

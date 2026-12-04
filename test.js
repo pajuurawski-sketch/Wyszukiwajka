@@ -63,4 +63,7 @@ assert.strictEqual(sd[3].info,undefined); assert.strictEqual(sd[4].qtyOrd,2); as
 assert.strictEqual(sd[5].sec,'METAL');
 const gl = C.textToItems("METAL:\n17. 0931887.SLDPRT_Topper_1szt\nG1 GILOTYNA\n18. 1021968.SLDPRT_Visual no.5 paper graphic_1szt");
 assert.strictEqual(gl.length,2); assert.strictEqual(gl[1].sec,'G1 GILOTYNA'); assert.strictEqual(gl[1].code,'1021968.SLDPRT');
+const old=[{code:'0931887.SLDPRT',name:'Topper',no:'17',sec:'METAL'},{code:'G1',name:'GILOTYNA',sec:'METAL'},{code:'1021968.SLDPRT',name:'Visual',no:'18',sec:'METAL'},{code:'T-1',name:'x',no:'19',sec:'LASER'}].map(C.prepareItem);
+assert.ok(C.fixMachineHeaders(old)); assert.strictEqual(old.length,3); assert.strictEqual(old[1].sec,'G1 GILOTYNA'); assert.strictEqual(old[2].sec,'LASER');
+assert.strictEqual(C.textToItems("1. 0902687_Shelf metal bracket - POS 1-3_550 sztuk")[0].qtyOrd,550);
 console.log('OK');

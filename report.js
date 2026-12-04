@@ -145,7 +145,7 @@
       if (it.sec && it.sec !== prev) out += '<tr class="grp"><td colspan="5">' + esc(it.sec) + '</td></tr>';
       prev = it.sec || '';
       var st = Core.itemState(it);
-      var ord = it.qtyOrd != null ? Core.fmtQty(it.qtyOrd) + (it.unit ? ' ' + it.unit : '') : '';
+      var ord = it.qtyOrd != null ? Core.fmtQty(it.qtyOrd) + (it.unit ? ' ' + it.unit : '') : '—';
       var wz = it.qty != null ? Core.fmtQty(it.qty) : '';
       out += '<tr><td class="lp"><span class="st ' + st + '"></span>' + esc(it.no ? it.no + '.' : '') + ' </td>' +
         '<td class="code">' + esc(it.code || '—') + ' </td>' +

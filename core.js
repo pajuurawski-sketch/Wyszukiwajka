@@ -182,7 +182,7 @@
   /* ---------- LISTA Z SEKCJAMI ----------
      Linia z numerem  „5. 0706337_side of drawer right_1szt / 74”  = pozycja do zaznaczenia,
      linia bez numeru „DREWNO / LAKIERNIA MOKRA:”                    = tytuł sekcji (nie do zaznaczania). */
-  var UNIT_RE = /[_\s]*(\d+(?:[.,]\d+)?)\s*(szt\.?|kpl\.?|ks|mb|kg|op\.?|opak\.?|m)\s*$/i;
+  var UNIT_RE = /[_\s]*(\d+(?:[.,]\d+)?)\s*(sztuk[ia]?|szt\.?|kpl\.?|ks|mb|kg|op\.?|opak\.?|m)\s*$/i;
 
   function parseOrderLine(rest) {
     var t = String(rest || '').replace(/\u00a0/g, ' ').trim();
@@ -191,7 +191,7 @@
     if (ex) { info = ex[1].trim(); t = t.slice(0, ex.index).trim(); }
     var qty = null, unit = '';
     var u = UNIT_RE.exec(t);
-    if (u) { qty = parseFloat(u[1].replace(',', '.')); unit = u[2].replace(/\.$/, '').toLowerCase(); t = t.slice(0, u.index).trim(); }
+    if (u) { qty = parseFloat(u[1].replace(',', '.')); unit = u[2].replace(/\.$/, '').toLowerCase(); if (/^sztuk/.test(unit)) unit = 'szt'; t = t.slice(0, u.index).trim(); }
     var code = '', name = t;
     var m = /^([A-Za-z0-9][A-Za-z0-9.\-]*)_+\s*(.*)$/.exec(t);   // indeks_nazwa
     if (m) { code = m[1]; name = m[2]; }
@@ -204,6 +204,21 @@
   }
 
   var MACHINE_RE = /^[A-Za-z]{1,3}\s?\d{1,2}\s*[-–:]?\s*[A-ZĄĆĘŁŃÓŚŹŻ][A-ZĄĆĘŁŃÓŚŹŻ \/\-]{2,}:?$/;
+
+  /* stare / błędnie zaimportowane listy: „G1 GILOTYNA” jako pozycja -> tytuł sekcji dla kolejnych pozycji */
+  function fixMachineHeaders(items) {
+    var override = '', orig = null, changed = false;
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      var isHead = !it.no && it.qtyOrd == null && /^[A-Za-z]{1,3}\d{1,2}$/.test(it.code || '') &&
+        /^[A-ZĄĆĘŁŃÓŚŹŻ][A-ZĄĆĘŁŃÓŚŹŻ \/\-]{2,}$/.test(it.name || '');
+      if (isHead) { override = (it.code + ' ' + it.name).trim(); orig = it.sec || ''; items.splice(i, 1); i--; changed = true; continue; }
+      if (override) {
+        if ((it.sec || '') === orig) { it.sec = override; changed = true; } else { override = ''; orig = null; }
+      }
+    }
+    return changed;
+  }
 
   function linesToItems(lines) {
     var numbered = lines.filter(function (l) { return /^\s*\d{1,4}\s*[.)]\s+\S/.test(l); }).length;
@@ -382,7 +397,7 @@
 
   var api = {
     parseQty: parseQty, linesToItems: linesToItems, parseOrderLine: parseOrderLine, guessQty: guessQty, itemState: itemState, buildReport: buildReport, fmtQty: fmtQty,
-    norm: norm, compact: compact, ocrKey: ocrKey, prepareItem: prepareItem,
+    norm: norm, compact: compact, ocrKey: ocrKey, prepareItem: prepareItem, fixMachineHeaders: fixMachineHeaders,
     parseLine: parseLine, cellsToItem: cellsToItem, rowsToItems: rowsToItems,
     textToItems: textToItems, parseCSV: parseCSV, dedupe: dedupe,
     search: search, ocrTokens: ocrTokens, ocrMatch: ocrMatch
