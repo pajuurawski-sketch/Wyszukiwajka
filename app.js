@@ -26,6 +26,23 @@
   /* ================= DANE ================= */
   var KEY = 'wyszukiwajka_v2';
   var DEFAULTS = { ocr: 'eng', scopeAll: false, sortDone: false, by: '', frame: 's' };
+  /* „G1 GILOTYNA” (kod maszyny + nazwa wielkimi literami, bez numeru i ilości) to tytuł sekcji, nie pozycja.
+     Usuwamy taką pozycję, a kolejnym pozycjom (z tej samej dotychczasowej sekcji) nadajemy ją jako sekcję. */
+  var HEAD_RE = /^[A-Za-z]{1,3}\s?\d{1,3}\s*[-–:]?\s+[A-ZĄĆĘŁŃÓŚŹŻ][A-ZĄĆĘŁŃÓŚŹŻ \/\-]{2,}$/;
+  function fixHeaders(items) {
+    var override = '', orig = null, changed = false;
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i], txt = ((it.code || '') + ' ' + (it.name || '')).replace(/\s+/g, ' ').trim();
+      if (!it.no && it.qtyOrd == null && HEAD_RE.test(txt)) {
+        override = txt.replace(/[:\s]+$/, ''); orig = it.sec || '';
+        items.splice(i, 1); i--; changed = true; continue;
+      }
+      if (override) {
+        if ((it.sec || '') === orig) { it.sec = override; changed = true; } else { override = ''; orig = null; }
+      }
+    }
+    return changed;
+  }
   var S = load();
 
   function load() {
@@ -36,7 +53,7 @@
         if (d && Array.isArray(d.lists)) {
           d.settings = Object.assign({}, DEFAULTS, d.settings);
           d.history = d.history || [];
-          d.lists.forEach(function (l) { l.items.forEach(Core.prepareItem); Core.fixMachineHeaders(l.items); });
+          d.lists.forEach(function (l) { l.items.forEach(Core.prepareItem); try { fixHeaders(l.items); } catch (e) {} });
           return d;
         }
       }
@@ -172,7 +189,7 @@
     $('#qOrd').textContent = ordText(it);
     var inp = $('#qInput');
     inp.value = it.qty != null ? Core.fmtQty(it.qty) : '';
-    inp.placeholder = it.qtyOrd != null ? Core.fmtQty(it.qtyOrd) : 'ilość';
+    inp.placeholder = 'ilość';
     $('#qErr').textContent = '';
     $('#qUndo').classList.toggle('hidden', !it.done);
     $('#qsheet').classList.remove('hidden');
@@ -430,6 +447,7 @@
 
       if (!items || !items.length) { busyOff(); if (items) toast('Nie znalazłem w pliku żadnych pozycji.'); return; }
       var list = { id: uid(), name: file.name.replace(/\.[^.]+$/, '') || 'Lista', created: Date.now(), items: items.map(function (i) { return Core.prepareItem(i); }) };
+      try { fixHeaders(list.items); } catch (e) {}
       S.lists.push(list);
       S.active = list.id;
       addHistory('import', list.name + ' (' + plural(items.length) + ')');
