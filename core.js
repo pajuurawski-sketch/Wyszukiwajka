@@ -368,6 +368,47 @@
     return res;
   }
 
+
+  /* ---------- SZYBKI INDEKS DLA SKANERA NA ŻYWO ----------
+     Mapa „klucz OCR indeksu -> pozycje”: odczyt numeru to kilka zapytań do mapy zamiast
+     przeglądania całej listy z odległością Levenshteina dla każdej pozycji. */
+  function buildOcrIndex(items) {
+    var map = new Map(), lens = new Set();
+    items.forEach(function (it) {
+      var k = it._o;
+      if (!k || k.length < 3) return;
+      var a = map.get(k);
+      if (a) a.push(it); else map.set(k, [it]);
+      lens.add(k.length);
+    });
+    return { map: map, lens: Array.from(lens).sort(function (a, b) { return a - b; }) };
+  }
+
+  // trafienia dokładne (100 = cały token, 90 = indeks wewnątrz linii); pusta tablica => użyj ocrMatch (rozmyte)
+  function ocrMatchFast(index, text) {
+    var best = new Map(), i, k, arr, j;
+    function hit(key, score) {
+      arr = index.map.get(key);
+      if (!arr) return;
+      for (j = 0; j < arr.length; j++) if ((best.get(arr[j]) || 0) < score) best.set(arr[j], score);
+    }
+    ocrTokens(text).forEach(function (t) { k = ocrKey(t); if (k.length >= 3) hit(k, 100); });
+    String(text || '').split(/\r?\n/).forEach(function (line) {
+      var lk = ocrKey(line);
+      if (lk.length < 5) return;
+      for (i = 0; i < index.lens.length; i++) {
+        var L = index.lens[i];
+        if (L < 5) continue;
+        if (L > lk.length) break;
+        for (var p = 0; p + L <= lk.length; p++) hit(lk.substr(p, L), 90);
+      }
+    });
+    var res = [];
+    best.forEach(function (score, it) { res.push({ it: it, score: score }); });
+    res.sort(function (a, b) { return b.score - a.score; });
+    return res;
+  }
+
   // zgadnięcie ilości z linii WZ: tylko gdy liczba stoi przy jednostce (np. "10 szt")
   function guessQty(text, it) {
     var ik = it._o;
@@ -402,7 +443,7 @@
     norm: norm, compact: compact, ocrKey: ocrKey, prepareItem: prepareItem, fixMachineHeaders: fixMachineHeaders,
     parseLine: parseLine, cellsToItem: cellsToItem, rowsToItems: rowsToItems,
     textToItems: textToItems, parseCSV: parseCSV, dedupe: dedupe,
-    search: search, ocrTokens: ocrTokens, ocrMatch: ocrMatch
+    search: search, ocrTokens: ocrTokens, ocrMatch: ocrMatch, buildOcrIndex: buildOcrIndex, ocrMatchFast: ocrMatchFast
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Core = api;

@@ -74,3 +74,12 @@ const ov=[{code:'A-100',name:'a',qtyOrd:2},{code:'A-101',name:'b',qtyOrd:2}].map
 ov[0].done=true; ov[0].qty=5; ov[1].done=true; ov[1].qty=2;
 const ro=C.buildReport(ov); assert.strictEqual(ro.over.length,1); assert.strictEqual(ro.ok.length,1); assert.strictEqual(ro.checked,2);
 console.log('OK');
+// szybki indeks OCR
+{
+  const ix=C.buildOcrIndex(items);
+  let f=C.ocrMatchFast(ix,"Zlecenie\nT-OO315-O1 \nxx");
+  assert.ok(f.find(x=>x.it.code==='T-00315-01'&&x.score===100));
+  f=C.ocrMatchFast(ix,"nr6384828szt");
+  assert.ok(f.find(x=>x.it.code==='6384828'&&x.score===90));
+  assert.strictEqual(C.ocrMatchFast(ix,"nic tu nie ma 99999").length,0);
+}
