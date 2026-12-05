@@ -348,7 +348,7 @@
           if (x.k === ik) { best = 100; break; }
           if (ik.length >= 5 && x.k.length >= 5) {
             if (x.k.indexOf(ik) >= 0 || ik.indexOf(x.k) >= 0) best = Math.max(best, 70);
-            else if (lev(x.k, ik, 1) <= 1) best = Math.max(best, 85);
+            else if (lev(x.k, ik, 1) <= 1 || handClose(x.k, ik)) best = Math.max(best, 85);
             else if (/^\d{7,}$/.test(ik) && /^\d{6,}$/.test(x.k) && lev(x.k, ik, 2) <= 2) best = Math.max(best, 60); // 2 pomyłki w długim numerze: tylko jako „możliwe”
           }
         }
@@ -368,6 +368,78 @@
     return res;
   }
 
+
+
+  /* ---------- PISMO RĘCZNE / CIEŃ: spłaszczenie tła ----------
+     Tło (papier + cienie od zmarszczek) szacujemy jako rozmyte maksimum lokalne i dzielimy przez nie obraz.
+     Atrament (czarny, niebieski, każdy) zostaje ciemny, a cienie znikają. Wejście: tablica jasności 0–255. */
+  function flattenGray(g, w, h) {
+    var f = Math.max(1, Math.round(Math.min(w, h) / 80));
+    var sw = Math.ceil(w / f), sh = Math.ceil(h / f), x, y, i, j, k;
+    var small = new Float32Array(sw * sh), cnt = new Float32Array(sw * sh);
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) { k = ((y / f) | 0) * sw + ((x / f) | 0); small[k] += g[y * w + x]; cnt[k]++; }
+    for (k = 0; k < small.length; k++) small[k] /= (cnt[k] || 1);
+    var r = Math.max(2, Math.round(Math.min(w, h) / 24 / f));            // promień maksimum (ok. 1/12 krótszego boku)
+    function maxPass(src, horiz) {
+      var out = new Float32Array(src.length), a, b, m, t;
+      for (var yy = 0; yy < sh; yy++) for (var xx = 0; xx < sw; xx++) {
+        m = 0;
+        if (horiz) { for (t = Math.max(0, xx - r); t <= Math.min(sw - 1, xx + r); t++) { b = src[yy * sw + t]; if (b > m) m = b; } }
+        else { for (t = Math.max(0, yy - r); t <= Math.min(sh - 1, yy + r); t++) { b = src[t * sw + xx]; if (b > m) m = b; } }
+        out[yy * sw + xx] = m;
+      }
+      return out;
+    }
+    var bgS = maxPass(maxPass(small, true), false);
+    function boxPass(src, horiz, rad) {
+      var out = new Float32Array(src.length);
+      for (var yy = 0; yy < sh; yy++) for (var xx = 0; xx < sw; xx++) {
+        var sum = 0, n = 0, t;
+        if (horiz) { for (t = Math.max(0, xx - rad); t <= Math.min(sw - 1, xx + rad); t++) { sum += src[yy * sw + t]; n++; } }
+        else { for (t = Math.max(0, yy - rad); t <= Math.min(sh - 1, yy + rad); t++) { sum += src[t * sw + xx]; n++; } }
+        out[yy * sw + xx] = sum / n;
+      }
+      return out;
+    }
+    var br = Math.max(2, r);
+    for (i = 0; i < 2; i++) bgS = boxPass(boxPass(bgS, true, br), false, br);
+    var out = new Float32Array(w * h), hist = new Uint32Array(256);
+    for (y = 0; y < h; y++) {
+      var fy = Math.min(sh - 1, Math.max(0, (y + 0.5) / f - 0.5)), y0 = Math.floor(fy), y1 = Math.min(sh - 1, y0 + 1), ty = fy - y0;
+      for (x = 0; x < w; x++) {
+        var fx = Math.min(sw - 1, Math.max(0, (x + 0.5) / f - 0.5)), x0 = Math.floor(fx), x1 = Math.min(sw - 1, x0 + 1), tx = fx - x0;
+        var bg = (bgS[y0 * sw + x0] * (1 - tx) + bgS[y0 * sw + x1] * tx) * (1 - ty) + (bgS[y1 * sw + x0] * (1 - tx) + bgS[y1 * sw + x1] * tx) * ty;
+        var v = g[y * w + x] / (bg + 1); if (v > 1.2) v = 1.2;
+        v *= 200; out[y * w + x] = v; hist[Math.min(255, v | 0)]++;
+      }
+    }
+    var total = w * h, acc = 0, lo = 0, hi = 255;
+    for (i = 0; i < 256; i++) { acc += hist[i]; if (acc >= total * 0.01) { lo = i; break; } }
+    acc = 0; for (i = 255; i >= 0; i--) { acc += hist[i]; if (acc >= total * 0.01) { hi = i; break; } }
+    var rg = Math.max(20, hi - lo), res = new Uint8ClampedArray(w * h);
+    for (i = 0; i < out.length; i++) res[i] = (out[i] - lo) * 255 / rg;
+    return res;
+  }
+  // pogrubienie ciemnych pociągnięć (filtr minimum 3×3) – cienki długopis czyta się pewniej
+  function thickenDark(g, w, h) {
+    var o = new Uint8ClampedArray(g.length);
+    for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
+      var m = 255;
+      for (var dy = -1; dy <= 1; dy++) { var yy = y + dy; if (yy < 0 || yy >= h) continue;
+        for (var dx = -1; dx <= 1; dx++) { var xx = x + dx; if (xx < 0 || xx >= w) continue; var v = g[yy * w + xx]; if (v < m) m = v; } }
+      o[y * w + x] = m;
+    }
+    return o;
+  }
+
+  /* pomyłki typowe dla pisma ręcznego (1↔4, 1↔7, 0↔6, 5↔6, 3↔8 …): różnica tylko na takich cyfrach to nadal „możliwe” trafienie */
+  var HAND = {}; ['14', '17', '49', '06', '56', '35', '38', '80', '27', '69', '89', '16'].forEach(function (p) { HAND[p] = HAND[p[1] + p[0]] = true; });
+  function handClose(a, b) {
+    if (a.length !== b.length || a.length < 6) return false;
+    var d = 0;
+    for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) { if (!HAND[a[i] + b[i]]) return false; if (++d > 2) return false; }
+    return d > 0;
+  }
 
   /* ---------- SZYBKI INDEKS DLA SKANERA NA ŻYWO ----------
      Mapa „klucz OCR indeksu -> pozycje”: odczyt numeru to kilka zapytań do mapy zamiast
@@ -443,7 +515,7 @@
     norm: norm, compact: compact, ocrKey: ocrKey, prepareItem: prepareItem, fixMachineHeaders: fixMachineHeaders,
     parseLine: parseLine, cellsToItem: cellsToItem, rowsToItems: rowsToItems,
     textToItems: textToItems, parseCSV: parseCSV, dedupe: dedupe,
-    search: search, ocrTokens: ocrTokens, ocrMatch: ocrMatch, buildOcrIndex: buildOcrIndex, ocrMatchFast: ocrMatchFast
+    search: search, ocrTokens: ocrTokens, ocrMatch: ocrMatch, buildOcrIndex: buildOcrIndex, flattenGray: flattenGray, thickenDark: thickenDark, handClose: handClose, ocrMatchFast: ocrMatchFast
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Core = api;

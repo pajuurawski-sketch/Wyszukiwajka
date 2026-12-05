@@ -606,23 +606,7 @@
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); // biały margines poprawia odczyt przy ciasnym kadrze
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(bmp, pad, pad, iw, ih);
-    var img = ctx.getImageData(0, 0, w, h), d = img.data, hist = new Uint32Array(256), i;
-    for (i = 0; i < d.length; i += 4) {
-      var g = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) | 0;
-      d[i] = d[i + 1] = d[i + 2] = g; hist[g]++;
-    }
-    var total = w * h, acc = 0, lo = 0, hi = 255, v;
-    for (v = 0; v < 256; v++) { acc += hist[v]; if (acc >= total * 0.01) { lo = v; break; } }
-    acc = 0;
-    for (v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= total * 0.01) { hi = v; break; } }
-    if (hi - lo > 20) {
-      var k = 255 / (hi - lo);
-      for (i = 0; i < d.length; i += 4) {
-        var q = Math.max(0, Math.min(255, (d[i] - lo) * k));
-        d[i] = d[i + 1] = d[i + 2] = q;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
+    flattenCanvas(c);
     return c;
   }
 
@@ -857,18 +841,17 @@
     try { if (navigator.vibrate) navigator.vibrate(90); } catch (e) { }
   }
   function liveStatus(txt, cls) { var n = $('#liveStatus'); n.textContent = txt; n.className = 'live-status' + (cls ? ' ' + cls : ''); }
-  function liveGray(c) { // klatka jest już przeskalowana (cropScaled): tylko skala szarości + rozciągnięcie kontrastu
+  // wspólny krok: jasność -> spłaszczenie tła (cienie zmarszczek znikają, atrament zostaje) -> z powrotem do canvasa
+  function flattenCanvas(c) {
     var w = c.width, h = c.height, ctx = c.getContext('2d', { willReadFrequently: true });
-    var img = ctx.getImageData(0, 0, w, h), d = img.data, hist = new Uint32Array(256), i, n = w * h;
-    for (i = 0; i < n; i++) { var g = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8; d[i * 4] = g; hist[g]++; }
-    var lo = 0, hi = 255, acc = 0;
-    for (i = 0; i < 256; i++) { acc += hist[i]; if (acc > n * 0.02) { lo = i; break; } }
-    acc = 0; for (i = 255; i >= 0; i--) { acc += hist[i]; if (acc > n * 0.02) { hi = i; break; } }
-    var rg = Math.max(30, hi - lo);
-    for (i = 0; i < n; i++) { var v = Math.max(0, Math.min(255, Math.round((d[i * 4] - lo) * 255 / rg))); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+    var img = ctx.getImageData(0, 0, w, h), d = img.data, n = w * h, g = new Uint8ClampedArray(n), i;
+    for (i = 0; i < n; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
+    var f = Core.flattenGray(g, w, h);
+    for (i = 0; i < n; i++) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = f[i]; d[i * 4 + 3] = 255; }
     ctx.putImageData(img, 0, 0);
     return c;
   }
+  function liveGray(c) { return flattenCanvas(c); } // klatka jest już przeskalowana (cropScaled)
   async function startLive() {
     var list = activeList(); if (!list) return;
     var id = ++liveRun;
@@ -894,7 +877,7 @@
     var video = $('#cameraVideo'), tick = 0, prev = null, hits = 0, sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
     function recog(w, cv, mode) {
       return ensureMode(w, mode).then(function () {
-        return withTimeout(w.recognize(mode === 'dig' ? binarize(cv) : cv), 20000, 'timeout');
+        return withTimeout(w.recognize(cv), 20000, 'timeout');
       }).then(function (r) { return (r && r.data && r.data.text) || ''; }, function () { return ''; });
     }
     function evaluate(text) {

@@ -83,3 +83,12 @@ console.log('OK');
   assert.ok(f.find(x=>x.it.code==='6384828'&&x.score===90));
   assert.strictEqual(C.ocrMatchFast(ix,"nic tu nie ma 99999").length,0);
 }
+// pismo ręczne: pomyłki 1↔4 / 0↔6 dają „możliwe” trafienie (85), nie 100
+{
+  const it2=['0928166','1234567'].map(c=>C.prepareItem({code:c,name:''}));
+  let r=C.ocrMatch(it2,"0928466");
+  assert.ok(r.find(x=>x.it.code==='0928166'&&x.score===85));
+  assert.ok(!r.find(x=>x.it.code==='1234567'));
+  assert.ok(C.handClose('1234567','4234567'));
+  assert.ok(!C.handClose('1234567','1234568'));
+}
